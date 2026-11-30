@@ -545,3 +545,158 @@ int point_tracker_next(CF_p *z, CF_p *t, point_tracker_t P,
   }
   return 0;
 }
+
+/* Input data with specialized parameters */
+
+void parametric_input_data_init(parametric_input_data_t input,
+                                const data_gens_ff_t *gens, nvars_t nparams,
+                                const nmod_mpoly_ctx_t ctx) {
+
+  if (nparams == 0) {
+    input->nvars = gens->nvars;
+    input->ngens = gens->ngens;
+    input->nterms = gens->nterms;
+    input->lens = gens->lens;
+    input->exps = gens->exps;
+    if (gens->field_char) {
+      input->cfs = gens->cfs;
+    } else {
+      input->cfs = gens->mpz_cfs;
+    }
+    input->coeffs = NULL;
+    return;
+  }
+
+  /* a term of gens has nv exponents: first the nx variables, then the
+   * nparams parameters */
+  const nvars_t nv = gens->nvars;
+  const nvars_t nx = nv - nparams;
+  const int64_t p = gens->field_char;
+
+  /* the number of terms of gens bounds the number of terms of input */
+  int64_t nterms_in = 0;
+  for (int32_t i = 0; i < gens->ngens; i++) {
+    nterms_in += gens->lens[i];
+  }
+
+  int32_t *lens = malloc(gens->ngens * sizeof(int32_t));
+  int32_t *exps = malloc(nterms_in * nx * sizeof(int32_t));
+  int32_t *cfs = malloc(nterms_in * sizeof(int32_t));
+  nmod_mpoly_t *coeffs = malloc(nterms_in * sizeof(nmod_mpoly_t));
+  /* the exponents of the parameters of one term, as FLINT takes them */
+  ulong *zexp = malloc(nparams * sizeof(ulong));
+  if (lens == NULL || exps == NULL || cfs == NULL || coeffs == NULL
+      || zexp == NULL) {
+    fprintf(stderr, "Error when allocating for the specialized input.\n");
+    exit(1);
+  }
+
+  int32_t ngens = 0;  /* generators written to input */
+  int64_t nterms = 0; /* terms written to input */
+  int64_t j = 0;      /* current term of gens */
+  for (int32_t i = 0; i < gens->ngens; i++) {
+    /* the terms of generator i start at index first in input */
+    const int64_t first = nterms;
+
+    for (int32_t l = 0; l < gens->lens[i]; l++, j++) {
+      const int32_t *xexp = gens->exps + j * nv;
+
+      /* the term of generator i with the same exponents in the variables,
+       * a new one if there is none; the search is linear, so this costs
+       * O(lens[i]^2) per generator */
+      int64_t k = first;
+      while (k < nterms
+             && memcmp(exps + k * nx, xexp, nx * sizeof(int32_t)) != 0) {
+        k++;
+      }
+      if (k == nterms) {
+        memcpy(exps + k * nx, xexp, nx * sizeof(int32_t));
+        nmod_mpoly_init(coeffs[k], ctx);
+        nterms++;
+      }
+
+      /* adds c * z^zexp to the coefficient of term k; terms with the same
+       * zexp are merged below */
+      for (nvars_t v = 0; v < nparams; v++) {
+        zexp[v] = gens->exps[j * nv + nx + v];
+      }
+      int64_t c = gens->cfs[j] % p;
+      if (c < 0) {
+        c += p;
+      }
+      nmod_mpoly_push_term_ui_ui(coeffs[k], c, zexp, ctx);
+    }
+
+    /* merges the pushed terms of each coefficient; the nonzero
+     * coefficients are moved to the front (indices first, ..., kept - 1)
+     * by swapping them with zero ones, so that the zero ones end up at
+     * indices kept, ..., nterms - 1 */
+    int64_t kept = first;
+    for (int64_t k = first; k < nterms; k++) {
+      nmod_mpoly_sort_terms(coeffs[k], ctx);
+      nmod_mpoly_combine_like_terms(coeffs[k], ctx);
+      if (!nmod_mpoly_is_zero(coeffs[k], ctx)) {
+        memmove(exps + kept * nx, exps + k * nx, nx * sizeof(int32_t));
+        nmod_mpoly_swap(coeffs[kept], coeffs[k], ctx);
+        kept++;
+      }
+    }
+    for (int64_t k = kept; k < nterms; k++) {
+      nmod_mpoly_clear(coeffs[k], ctx);
+    }
+    nterms = kept;
+
+    /* a generator all of whose coefficients cancel is dropped */
+    if (nterms > first) {
+      lens[ngens] = nterms - first;
+      ngens++;
+    }
+  }
+  free(zexp);
+
+  input->nvars = nx;
+  input->ngens = ngens;
+  input->nterms = nterms;
+  input->lens = lens;
+  input->exps = exps;
+  input->cfs = cfs;
+  input->coeffs = coeffs;
+  return;
+}
+
+void parametric_input_data_clear(parametric_input_data_t input,
+                                 const nmod_mpoly_ctx_t ctx) {
+
+  /* without parameters, the arrays belong to gens */
+  if (input->coeffs == NULL) {
+    return;
+  }
+  for (int32_t k = 0; k < input->nterms; k++) {
+    nmod_mpoly_clear(input->coeffs[k], ctx);
+  }
+  free(input->coeffs);
+  free(input->lens);
+  free(input->exps);
+  free(input->cfs);
+  return;
+}
+
+int parametric_input_data_specialize(parametric_input_data_t input,
+                                     const CF_p *z,
+                                     const nmod_mpoly_ctx_t ctx) {
+
+  if (input->coeffs == NULL) {
+    return 0;
+  }
+  /* with parameters, the coefficients are stored as int32_t, as in
+   * gens->cfs */
+  int32_t *cfs = input->cfs;
+  for (int32_t k = 0; k < input->nterms; k++) {
+    CF_p c = nmod_mpoly_evaluate_all_ui(input->coeffs[k], z, ctx);
+    if (c == 0) {
+      return 1;
+    }
+    cfs[k] = (int32_t)c;
+  }
+  return 0;
+}

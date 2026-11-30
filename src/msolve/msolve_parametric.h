@@ -54,6 +54,39 @@ typedef struct {
 } parametric_input_data_struct;
 typedef parametric_input_data_struct parametric_input_data_t[1];
 
+/* In:  gens, whose last nparams variables are parameters; ctx, with
+ *      nparams variables and modulus gens->field_char (not used if
+ *      nparams = 0).
+ * Out: if nparams = 0, input aliases the arrays of gens, coeffs = NULL.
+ *      Otherwise input is the system in the first gens->nvars - nparams
+ *      variables: the terms of a generator with the same exponents in
+ *      these variables are merged, input->coeffs[k] is the coefficient
+ *      of term k as a polynomial in the parameters, terms whose
+ *      coefficient cancels and then generators without terms are
+ *      dropped; input->cfs is allocated, but only set by
+ *      parametric_input_data_specialize.
+ * Assumes: 0 <= nparams < gens->nvars; if nparams > 0,
+ *      0 < gens->field_char < 2^31, gens->ngens > 0 and every generator
+ *      has a term. */
+void parametric_input_data_init(parametric_input_data_t input,
+                                const data_gens_ff_t *gens, nvars_t nparams,
+                                const nmod_mpoly_ctx_t ctx);
+
+/* Frees what parametric_input_data_init allocated, nothing if
+ * input->coeffs = NULL. */
+void parametric_input_data_clear(parametric_input_data_t input,
+                                 const nmod_mpoly_ctx_t ctx);
+
+/* In:  z, the values of the nparams parameters, reduced mod p.
+ * Out: input->cfs[k] = input->coeffs[k](z) for every term k. Returns 1 if
+ *      one of them is 0 (z is a bad point, input->cfs is then only
+ *      partially set), 0 otherwise. Does nothing and returns 0 if
+ *      input->coeffs = NULL.
+ * Assumes: input and ctx as set up by parametric_input_data_init. */
+int parametric_input_data_specialize(parametric_input_data_t input,
+                                     const CF_p *z,
+                                     const nmod_mpoly_ctx_t ctx);
+
 /* Evaluation oracle: writes the values at the parameter point z of the
  * functions to interpolate into coeffs. Returns 0 on success, nonzero if
  * z is a bad point. */
