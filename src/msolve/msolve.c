@@ -2372,7 +2372,7 @@ static int32_t *initial_modular_step(
             *bsz = bs->ht->nv - (*nlins_ptr); //nlins ;
 
             check_and_set_vars_squared_in_monomial_basis(squvars, lmb,
-                                                         dquot, gens->nvars);
+                                                         dquot, bs->ht->nv);
             *bparam = nmod_fglm_compute_trace_data(*bmatrix, fc, bs->ht->nv,
                                                    *bsz, *nlins_ptr, linvars,
                                                    lineqs_ptr[0], squvars,
