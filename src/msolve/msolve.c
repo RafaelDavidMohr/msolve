@@ -2559,7 +2559,7 @@ static void secondary_modular_steps(sp_matfglm_t **bmatrix,
             continue;
         }
         int32_t lml = bs[i]->lml;
-        if (st->nev > 0) {
+        if (st->nev > 0) { // only applies when variables are eliminated
             int32_t j = 0;
             for (len_t k = 0; k < bs[i]->lml; ++k) {
                 if (bs[i]->ht->ev[bs[i]->hm[bs[i]->lmps[k]][OFFSET]][0] == 0) {
@@ -2570,7 +2570,7 @@ static void secondary_modular_steps(sp_matfglm_t **bmatrix,
             }
             lml = j;
         }
-        if(lml != num_gb[i]){
+        if(lml != num_gb[i]){ // check if number of basis elements agree?
             if (bs[i] != NULL) {
                 free_basis_and_only_local_hash_table_data(&(bs[i]));
             }
@@ -3041,9 +3041,17 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
                     files_gb *files,
                     int round){
 
+  /* left until everything is implemented */
   if (param_block_len > 0) {
     fprintf(ERRSTREAM, "Rational parametrizations of systems with "
                        "parameters are not implemented yet.\n");
+    return -1;
+  }
+
+  if (param_block_len > 0 && nr_threads > 1) {
+    fprintf(ERRSTREAM, "Rational parametrizations of systems with "
+                       "parameters are only single-threaded for now, switching to a single thread.\n");
+    nr_threads = 1;
     return -1;
   }
   /* QQ (specializations modulo primes) or Fp(z) (specializations at
