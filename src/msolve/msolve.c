@@ -6662,6 +6662,25 @@ restart:
                     real_pts_ptr,
                     info_level);
 
+      /* with parameters the input system is not modified (not available
+       * yet): the handling of b == 1 and b == 2 below would change the
+       * order of the variables or add a linear form */
+      if (param_block_len > 0 && (b == 1 || b == 2)) {
+        fprintf(ERRSTREAM, "Parametric systems: the system is not in generic "
+                "position, which would require changing the order of the "
+                "variables or adding a linear form; this is not available "
+                "yet.\n");
+        free(bld);
+        free(blen);
+        free(bexp);
+        free(bcf);
+        if (init_primes != NULL) {
+          free_lucky_primes(&init_primes);
+        }
+        (*mpz_paramp)->dim = -1;
+        return 1;
+      }
+
           if (b == 1) {// computation failed
             free(bld);
             bld = NULL;
