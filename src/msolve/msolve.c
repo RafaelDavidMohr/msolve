@@ -3052,7 +3052,6 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
     fprintf(ERRSTREAM, "Rational parametrizations of systems with "
                        "parameters are only single-threaded for now, switching to a single thread.\n");
     nr_threads = 1;
-    return -1;
   }
   /* QQ (specializations modulo primes) or Fp(z) (specializations at
    * points z): F4 and FGLM are learned once, then their traces applied */
