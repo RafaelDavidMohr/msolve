@@ -20,6 +20,7 @@
  * Mohab Safey El Din */
 
 #include "msolve.h"
+#include "msolve_parametric.h"
 #include "streams.h"
 #include <flint/arb.h>
 #include <flint/arb_fmpz_poly.h>
@@ -3058,18 +3059,30 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
   const int is_traceable_field = gens->field_char == 0 || param_block_len > 0;
 
   const double rtstart = realtime();
-  const int32_t *lens = gens->lens;
-  const int32_t *exps = gens->exps;
-  uint32_t field_char = gens->field_char;
-  const void *cfs = gens->mpz_cfs;
+
+  /* the input data imported into bs_qq: with parameters, it will be the
+   * system with its parameters specialized (not implemented yet), without
+   * parameters it is the data of gens */
+  parametric_input_data_t input;
+  input->nvars = gens->nvars;
+  input->ngens = gens->ngens;
+  input->nterms = gens->nterms;
+  input->lens = gens->lens;
+  input->exps = gens->exps;
   if (gens->field_char) {
-    cfs = gens->cfs;
+    input->cfs = gens->cfs;
   } else {
-    cfs = gens->mpz_cfs;
+    input->cfs = gens->mpz_cfs;
   }
+  input->coeffs = NULL;
+
+  const int32_t *lens = input->lens;
+  const int32_t *exps = input->exps;
+  uint32_t field_char = gens->field_char;
+  const void *cfs = input->cfs;
   int mon_order = 0;
-  int32_t nr_vars = gens->nvars;
-  int32_t nr_gens = gens->ngens;
+  int32_t nr_vars = input->nvars;
+  int32_t nr_gens = input->ngens;
   int reduce_gb = 1;
   int32_t nr_nf = 0;
   const uint32_t prime_start = (uint32_t)(1) << 30;

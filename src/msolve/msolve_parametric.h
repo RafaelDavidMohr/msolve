@@ -36,6 +36,24 @@
 
 typedef ulong CF_p; // for flint compatibility
 
+/* The input data that msolve_trace_qq imports into bs_qq: the system with
+ * its parameters specialized at a point z, or the arrays of gens
+ * themselves if there are no parameters. */
+typedef struct {
+  int32_t nvars;        /* number of variables, without the parameters */
+  int32_t ngens;        /* number of generators */
+  int32_t nterms;       /* number of terms of all generators together */
+  int32_t *lens;        /* number of terms of each generator */
+  int32_t *exps;        /* nvars exponents per term */
+  void *cfs;            /* coefficients, stored as in gens->cfs, or
+                         * gens->mpz_cfs over QQ; with parameters, their
+                         * values at z */
+  nmod_mpoly_t *coeffs; /* nterms coefficients as polynomials in the
+                         * parameters; NULL if there are no parameters,
+                         * lens, exps and cfs then belong to gens */
+} parametric_input_data_struct;
+typedef parametric_input_data_struct parametric_input_data_t[1];
+
 /* Evaluation oracle: writes the values at the parameter point z of the
  * functions to interpolate into coeffs. Returns 0 on success, nonzero if
  * z is a bad point. */
