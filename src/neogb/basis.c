@@ -546,6 +546,81 @@ void make_lead_coefficients_positive(
     }
 }
 
+/* finite field stuff: as copy_basis_mod_p, but gbs is already over the
+ * finite field of st, so its coefficients are copied as they are */
+bs_t *copy_basis_ff(
+        const bs_t * const gbs,
+        const md_t *const st
+        )
+{
+    len_t i, idx, len;
+
+    /* initialize basis */
+    bs_t *bs        = (bs_t *)calloc(1, sizeof(bs_t));
+    bs->lo          = gbs->lo;
+    bs->ld          = gbs->ld;
+    bs->lml         = gbs->lml;
+    bs->sz          = gbs->sz;
+    bs->constant    = gbs->constant;
+    if (st->f4_qq_round != 1) {
+        bs->ht = copy_hash_table(gbs->ht);
+    } else {
+        bs->ht = gbs->ht;
+    }
+    bs->hm          = (hm_t **)malloc((unsigned long)bs->sz * sizeof(hm_t *));
+    bs->lm          = (sdm_t *)malloc((unsigned long)bs->sz * sizeof(sdm_t));
+    bs->lmps        = (bl_t *)malloc((unsigned long)bs->sz * sizeof(bl_t));
+    bs->red         = (int8_t *)calloc((unsigned long)bs->sz, sizeof(int8_t));
+
+    /* copy data */
+    memcpy(bs->lm, gbs->lm, (unsigned long)bs->sz * sizeof(sdm_t));
+    memcpy(bs->lmps, gbs->lmps, (unsigned long)bs->sz * sizeof(bl_t));
+    memcpy(bs->red, gbs->red, (unsigned long)bs->sz * sizeof(int8_t));
+    /* copy monomials */
+    for (i = 0; i < bs->ld; ++i) {
+        bs->hm[i] =
+            (hm_t *)malloc(((unsigned long)gbs->hm[i][LENGTH]+OFFSET) * sizeof(hm_t));
+        memcpy(bs->hm[i], gbs->hm[i],
+                ((unsigned long)gbs->hm[i][LENGTH]+OFFSET) * sizeof(hm_t));
+    }
+    /* copy coefficients */
+    switch (st->ff_bits) {
+        case 8:
+            bs->cf_8    = (cf8_t **)malloc((unsigned long)bs->sz * sizeof(cf8_t *));
+            for (i = 0; i < bs->ld; ++i) {
+                idx = gbs->hm[i][COEFFS];
+                len = gbs->hm[i][LENGTH];
+                bs->cf_8[idx]  = (cf8_t *)malloc((unsigned long)len * sizeof(cf8_t));
+                memcpy(bs->cf_8[idx], gbs->cf_8[idx], (unsigned long)len * sizeof(cf8_t));
+            }
+            break;
+        case 16:
+            bs->cf_16   = (cf16_t **)malloc((unsigned long)bs->sz * sizeof(cf16_t *));
+            for (i = 0; i < bs->ld; ++i) {
+                idx = gbs->hm[i][COEFFS];
+                len = gbs->hm[i][LENGTH];
+                bs->cf_16[idx]  = (cf16_t *)malloc((unsigned long)len * sizeof(cf16_t));
+                memcpy(bs->cf_16[idx], gbs->cf_16[idx], (unsigned long)len * sizeof(cf16_t));
+            }
+            break;
+        case 32:
+            bs->cf_32   = (cf32_t **)malloc((unsigned long)bs->sz * sizeof(cf32_t *));
+            for (i = 0; i < bs->ld; ++i) {
+                idx = gbs->hm[i][COEFFS];
+                len = gbs->hm[i][LENGTH];
+                bs->cf_32[idx]  = (cf32_t *)malloc((unsigned long)len * sizeof(cf32_t));
+                memcpy(bs->cf_32[idx], gbs->cf_32[idx], (unsigned long)len * sizeof(cf32_t));
+            }
+            break;
+        default:
+            /* 64 bit coefficients are not handled (unlike in
+             * copy_basis_mod_p): no caller needs them so far */
+            exit(1);
+    }
+
+    return bs;
+}
+
 void remove_content_of_initial_basis(
         bs_t *bs
         )

@@ -53,6 +53,11 @@ bs_t *copy_basis_mod_p(
         const md_t * const st
         );
 
+bs_t *copy_basis_ff(
+        const bs_t * const gbs,
+        const md_t * const st
+        );
+
 void check_enlarge_basis(
         bs_t *bs,
         const len_t added,

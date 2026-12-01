@@ -449,6 +449,14 @@ struct md_t
     /* trace data */
     trace_t *tr;
     tl_t trace_level;
+    int8_t trace_ff_input; /* 1: the input is over the finite field of the
+                            * computation, but its coefficients change
+                            * between the calls of core_gba (e.g. for
+                            * specializations of parameters); as over the
+                            * rationals, F4 then works on a copy of the
+                            * input, learns the tracer in the first call
+                            * and applies it in the next ones; not used
+                            * for elimination via DRL */
     int32_t trace_rd;
     int32_t tc_state;   /* matrix of this round: 0 not related to tc,
                          * 1 taken from tc, 2 to be stored in tc */

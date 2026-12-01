@@ -725,6 +725,15 @@ static int32_t initialize_f4(
                 md->trace_level = LEARN_TRACER;
             }
         }
+    } else if (gmd->trace_ff_input) {
+        /* input over the same field whose coefficients change between
+         * the calls (see md_t): as above, on a copy of gbs */
+        bs = copy_basis_ff(gbs, md);
+        if (md->laopt > 1 && md->laopt < 40) {
+            if (md->trace_level != APPLY_TRACER) {
+                md->trace_level = LEARN_TRACER;
+            }
+        }
     } else {
         bs = gbs;
         md->trace_level = NO_TRACER;
