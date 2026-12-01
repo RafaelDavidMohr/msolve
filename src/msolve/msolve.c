@@ -2911,11 +2911,13 @@ static void free_msolve_trace_qq_initial_data(int *invalid_gens, md_t *st, prime
         fglm_bms_data_t **bdata_bms, int32_t *num_gb, int32_t **leadmons_ori,
         int32_t **leadmons_current, nvars_t *bnlins, nvars_t **blinvars,
         nvars_t *linvars, uint32_t **lineqs_ptr, nvars_t **bsquvars, nvars_t *squvars,
-        int32_t *lmb_ori, uint32_t field_char){
+        int32_t *lmb_ori, int free_bs_qq){
     free(invalid_gens);
     free_lucky_primes(&lp);
     free(lp);
-    if(field_char == 0){
+    /* bs_qq survives the F4 runs only if they work on copies of it,
+     * otherwise the first one has turned it into its Groebner basis */
+    if (free_bs_qq) {
         free_basis(&(bs_qq));
         free(bs_qq);
     }
@@ -3128,15 +3130,6 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
     free(z);
   }
 
-  /* left until everything is implemented */
-  if (param_block_len > 0) {
-    fprintf(ERRSTREAM, "Rational parametrizations of systems with "
-                       "parameters are not implemented yet.\n");
-    free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                    param_block_len);
-    return -1;
-  }
-
   const int32_t *lens = input->lens;
   const int32_t *exps = input->exps;
   uint32_t field_char = gens->field_char;
@@ -3184,6 +3177,16 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
     return -3;
   }
   st->elim_drl = gens->elim_drl;
+  /* With parameters, bs_qq is the input specialized at the reference
+   * point, over Fp: as over QQ, F4 then works on copies of it and learns
+   * its tracer in the initial modular step, to apply it at the other
+   * points (see md_t in neogb/data.h). */
+  if (param_block_len > 0) {
+    st->trace_ff_input = 1;
+  }
+  /* bs_qq survives the F4 runs over QQ and with parameters, as they work
+   * on copies of it; otherwise F4 computes in place */
+  const int free_bs_qq = gens->field_char == 0 || param_block_len > 0;
 
   /* lucky primes */
   primes_t *lp = (primes_t *)calloc(st->nthrds, sizeof(primes_t));
@@ -3357,7 +3360,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
       free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
                                       param_block_len);
       return 4;
@@ -3368,7 +3371,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
         bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
         blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
         num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-        lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+        lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
     free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
                                     param_block_len);
     return 3;
@@ -3401,7 +3404,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
       free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
                                       param_block_len);
       return 0;
@@ -3421,7 +3424,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
       free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
                                       param_block_len);
       return 0;
@@ -3434,7 +3437,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
       free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
                                       param_block_len);
       return 0;
@@ -3444,7 +3447,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
       free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
                                       param_block_len);
       return 0;
@@ -3456,7 +3459,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
 	free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
                                         param_block_len);
 	return 0;
@@ -3465,7 +3468,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
 	free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
                                         param_block_len);
 	if (*minpolydeg_ptr == -1 && squares == 0) {
@@ -3475,6 +3478,20 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
 	}
       }
     }
+  }
+
+  /* left until everything is implemented */
+  if (param_block_len > 0) {
+    fprintf(ERRSTREAM, "Rational parametrizations of systems with "
+                       "parameters are not implemented yet.\n");
+    free_msolve_trace_qq_initial_data(invalid_gens, st, lp, bs_qq, bs, nmod_params,
+        bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
+        blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
+        num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
+        lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
+    free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
+                                    param_block_len);
+    return -1;
   }
 
   /* separating linear form with an extra variable: if the F4 matrices
@@ -4032,7 +4049,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
               bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
               blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
               num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-              lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+              lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
           vec_wit_clear(vec_wit);
           param_images_clear(images);
           free_msolve_trace_qq_secondary_data(trace_det, modulus,
@@ -4142,7 +4159,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
               bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
               blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
               num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-              lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+              lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
   vec_wit_clear(vec_wit);
   param_images_clear(images);
   free_msolve_trace_qq_secondary_data(trace_det, modulus,
