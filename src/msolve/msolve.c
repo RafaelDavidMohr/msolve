@@ -5860,9 +5860,14 @@ restart:
        * msolve_trace_qq; the other branches below would treat the
        * parameters as variables */
       const char *unsupported = NULL;
-      if (gens->field_char == 0) {
-	unsupported = "Parametric systems available only in positive "
-	  "characteristic.";
+      /* the parameters are the last param_block_len of the gens->nvars
+       * variables: at least one variable must be left */
+      if (param_block_len >= gens->nvars) {
+        unsupported = "Parametric systems: the number of parameters (-R) "
+                      "must be smaller than the number of variables.";
+      } else if (gens->field_char == 0) {
+        unsupported = "Parametric systems available only in positive "
+                      "characteristic.";
       } else if (gens->field_char > INT32_MAX
 		 || is_gf2_ext(gens->field_char) || gens->boolean) {
 	unsupported = "Parametric systems not available for characteristics "
