@@ -453,8 +453,7 @@ static CF_p draw_new_nonzero(const CF_p *vals, slong n, nmod_t mod,
   }
 }
 
-void point_tracker_init(point_tracker_t P, nvars_t nparams,
-                        const deg_t *grid_deg, nmod_t mod,
+void point_tracker_init(point_tracker_t P, nvars_t nparams, nmod_t mod,
                         flint_rand_t state) {
 
   const nvars_t ngrid = nparams - 1;
@@ -468,20 +467,18 @@ void point_tracker_init(point_tracker_t P, nvars_t nparams,
     fprintf(stderr, "Error when allocating for specialization points.\n");
     exit(1);
   }
-  P->ngridpoints = 1;
+  /* unknown degrees: only the first grid point, one value per grid
+   * variable */
   for (nvars_t k = 0; k < ngrid; k++) {
-    P->grid_deg[k] = grid_deg[k];
-    P->grid[k] = malloc((grid_deg[k] + 1) * sizeof(CF_p));
+    P->grid_deg[k] = -1;
+    P->grid[k] = malloc(sizeof(CF_p));
     if (P->grid[k] == NULL) {
       fprintf(stderr, "Error when allocating for specialization points.\n");
       exit(1);
     }
-    /* distinct values, as needed for the interpolation on the grid */
-    for (deg_t i = 0; i <= grid_deg[k]; i++) {
-      P->grid[k][i] = draw_new_nonzero(P->grid[k], i, mod, state);
-    }
-    P->ngridpoints *= grid_deg[k] + 1;
+    P->grid[k][0] = draw_new_nonzero(P->grid[k], 0, mod, state);
   }
+  P->ngridpoints = 1;
 
   P->gridpoint = 0;
   P->ray_pos = 0;
@@ -500,6 +497,29 @@ void point_tracker_clear(point_tracker_t P) {
   free(P->grid);
   free(P->grid_deg);
   free(P->ts);
+  return;
+}
+
+void point_tracker_set_degrees(point_tracker_t P, const deg_t *grid_deg,
+                               flint_rand_t state) {
+
+  P->ngridpoints = 1;
+  for (nvars_t k = 0; k < P->nparams - 1; k++) {
+    P->grid_deg[k] = grid_deg[k];
+    CF_p *tmp = realloc(P->grid[k], (grid_deg[k] + 1) * sizeof(CF_p));
+    if (tmp == NULL) {
+      fprintf(stderr, "Error when allocating for specialization points.\n");
+      exit(1);
+    }
+    P->grid[k] = tmp;
+    /* grid[k][0] stays, so the first grid point does not change; the new
+     * values are distinct from the earlier ones, as needed for the
+     * interpolation on the grid */
+    for (deg_t i = 1; i <= grid_deg[k]; i++) {
+      P->grid[k][i] = draw_new_nonzero(P->grid[k], i, P->mod, state);
+    }
+    P->ngridpoints *= grid_deg[k] + 1;
+  }
   return;
 }
 
@@ -539,7 +559,8 @@ int point_tracker_next(CF_p *z, CF_p *t, point_tracker_t P,
   z[P->nparams - 1] = *t;
   slong rem = P->gridpoint;
   for (nvars_t k = P->nparams - 2; k >= 0; k--) {
-    slong len = P->grid_deg[k] + 1;
+    /* a single value while the degrees are unknown (grid_deg[k] = -1) */
+    slong len = P->grid_deg[k] >= 0 ? P->grid_deg[k] + 1 : 1;
     z[k] = nmod_mul(*t, P->grid[k][rem % len], P->mod);
     rem /= len;
   }

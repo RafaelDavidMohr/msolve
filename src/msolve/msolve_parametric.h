@@ -23,6 +23,14 @@
  * implementation by Weijia Wang in AlgebraicSolving.jl (src/interp/), see
  * <https://github.com/algebraic-solving/AlgebraicSolving.jl>. */
 
+/* Rational parametrizations of systems with parameters z_1, ..., z_r, by
+ * specialization and interpolation. The sections below are in the order
+ * of msolve_parametric.c:
+ *   1. output: rational parametrizations over Fp(z_1, ..., z_r),
+ *   2. interpolation of rational functions,
+ *   3. specialization points,
+ *   4. input system with specialized parameters. */
+
 #ifndef MSOLVE_PARAMETRIC_H
 #define MSOLVE_PARAMETRIC_H
 
@@ -36,69 +44,9 @@
 
 typedef ulong CF_p; // for flint compatibility
 
-/* Smallest field characteristic accepted for systems with parameters: the
- * specialization points are drawn at random in Fp and a point is unlucky
- * with probability about (degree of the unlucky points) / p, so p must be
- * large. Overridable with -DPARAMETRIC_MIN_FIELD_CHAR=... */
-#ifndef PARAMETRIC_MIN_FIELD_CHAR
-#define PARAMETRIC_MIN_FIELD_CHAR ((int64_t)1 << 25)
-#endif
-
-/* The input data that msolve_trace_qq imports into bs_qq: the system with
- * its parameters specialized at a point z, or the arrays of gens
- * themselves if there are no parameters. */
-typedef struct {
-  int32_t nvars;        /* number of variables, without the parameters */
-  int32_t ngens;        /* number of generators */
-  int32_t nterms;       /* number of terms of all generators together */
-  int32_t *lens;        /* number of terms of each generator */
-  int32_t *exps;        /* nvars exponents per term */
-  void *cfs;            /* coefficients, stored as in gens->cfs, or
-                         * gens->mpz_cfs over QQ; with parameters, their
-                         * values at z */
-  nmod_mpoly_t *coeffs; /* nterms coefficients as polynomials in the
-                         * parameters; NULL if there are no parameters,
-                         * lens, exps and cfs then belong to gens */
-} parametric_input_data_struct;
-typedef parametric_input_data_struct parametric_input_data_t[1];
-
-/* In:  gens, whose last nparams variables are parameters; ctx, with
- *      nparams variables and modulus gens->field_char (not used if
- *      nparams = 0).
- * Out: if nparams = 0, input aliases the arrays of gens, coeffs = NULL.
- *      Otherwise input is the system in the first gens->nvars - nparams
- *      variables: the terms of a generator with the same exponents in
- *      these variables are merged, input->coeffs[k] is the coefficient
- *      of term k as a polynomial in the parameters, terms whose
- *      coefficient cancels and then generators without terms are
- *      dropped; input->cfs is allocated, but only set by
- *      parametric_input_data_specialize.
- * Assumes: 0 <= nparams < gens->nvars; if nparams > 0,
- *      0 < gens->field_char < 2^31, gens->ngens > 0 and every generator
- *      has a term. */
-void parametric_input_data_init(parametric_input_data_t input,
-                                const data_gens_ff_t *gens, nvars_t nparams,
-                                const nmod_mpoly_ctx_t ctx);
-
-/* Frees what parametric_input_data_init allocated, nothing if
- * input->coeffs = NULL. */
-void parametric_input_data_clear(parametric_input_data_t input,
-                                 const nmod_mpoly_ctx_t ctx);
-
-/* In:  z, the values of the nparams parameters, reduced mod p.
- * Out: input->cfs[k] = input->coeffs[k](z) for every term k. Returns 1 if
- *      one of them is 0 (z is a bad point, input->cfs is then only
- *      partially set), 0 otherwise. Does nothing and returns 0 if
- *      input->coeffs = NULL.
- * Assumes: input and ctx as set up by parametric_input_data_init. */
-int parametric_input_data_specialize(parametric_input_data_t input,
-                                     const CF_p *z,
-                                     const nmod_mpoly_ctx_t ctx);
-
-/* Evaluation oracle: writes the values at the parameter point z of the
- * functions to interpolate into coeffs. Returns 0 on success, nonzero if
- * z is a bad point. */
-typedef int (*evaluation_oracle_fn)(CF_p *coeffs, const CF_p *z, void *data);
+/***********************************************************
+ * 1. Output: rational parametrizations over Fp(z_1, ..., z_r)
+ ***********************************************************/
 
 /* Univariate polynomial in t over Fp(z_1, ..., z_r): the coefficient of
  * t^i is coeffs[2*i] / coeffs[2*i+1]. The nmod_mpoly_ctx_t is not stored. */
@@ -123,6 +71,10 @@ typedef struct{
 } fp_param_with_parameters_struct;
 typedef fp_param_with_parameters_struct fp_param_with_parameters_t[1];
 
+/***********************************************************
+ * 2. Interpolation of rational functions
+ ***********************************************************/
+
 /* Rational function with numerator sum_i t^degs_num[i] num[i] and
  * denominator 1 + sum_i t^degs_denom[i] denom[i], t a new variable. */
 typedef struct {
@@ -140,21 +92,9 @@ typedef struct {
   len_t den_num_vals;
   CF_p **num_vals;
   CF_p **denom_vals;
-  
+
 } rational_interpolant_struct;
 typedef rational_interpolant_struct rational_interpolant_t[1];
-
-/* Precomputed data for univariate interpolation on the arguments
- * t_0, ..., t_{len-1}. Read-only after init, so it can be shared.
- * Uses FLINT internals (_nmod_poly_tree_*, _nmod_poly_interpolation_weights,
- * _nmod_poly_interpolate_nmod_vec_fast_precomp; written for FLINT 3.6). */
-typedef struct {
-  slong len;          /* number of arguments */
-  nn_ptr *tree;       /* subproduct tree */
-  nn_ptr weights;     /* interpolation weights */
-  nmod_poly_t master; /* prod (t - t_i) */
-} univariate_interp_data_struct;
-typedef univariate_interp_data_struct univariate_interp_data_t[1];
 
 /* Multivariate interpolation on a tensor grid (recursive Newton).
  * In:  grid[i], the degrees[i] + 1 arguments of grid variable i, which is
@@ -170,6 +110,18 @@ compute_newton_interpolant(const CF_p *vals, CF_p *const *grid,
 			   const deg_t *degrees, int32_t nvars,
 			   nmod_mpoly_t interpolant,
 			   const nmod_mpoly_ctx_t ctx);
+
+/* Precomputed data for univariate interpolation on the arguments
+ * t_0, ..., t_{len-1}. Read-only after init, so it can be shared.
+ * Uses FLINT internals (_nmod_poly_tree_*, _nmod_poly_interpolation_weights,
+ * _nmod_poly_interpolate_nmod_vec_fast_precomp; written for FLINT 3.6). */
+typedef struct {
+  slong len;          /* number of arguments */
+  nn_ptr *tree;       /* subproduct tree */
+  nn_ptr weights;     /* interpolation weights */
+  nmod_poly_t master; /* prod (t - t_i) */
+} univariate_interp_data_struct;
+typedef univariate_interp_data_struct univariate_interp_data_t[1];
 
 void univariate_interp_data_init(univariate_interp_data_t data,
                                  const CF_p *ts, slong len, nmod_t mod);
@@ -230,16 +182,44 @@ int ratfunc_search_add_point(ratfunc_search_t S, CF_p t, const CF_p *vals);
 int ratfunc_search_get(nmod_poly_t num, nmod_poly_t den,
                        const ratfunc_search_t S);
 
+/***********************************************************
+ * 3. Specialization points
+ ***********************************************************/
+
+/* Smallest field characteristic accepted for systems with parameters: the
+ * specialization points are drawn at random in Fp and a point is unlucky
+ * with probability about (degree of the unlucky points) / p, so p must be
+ * large. Overridable with -DPARAMETRIC_MIN_FIELD_CHAR=... */
+#ifndef PARAMETRIC_MIN_FIELD_CHAR
+#define PARAMETRIC_MIN_FIELD_CHAR ((int64_t)1 << 25)
+#endif
+
+/* Number of bad points in a row (a coefficient of the input vanishes
+ * there) after which msolve gives up: then the whole line the points lie
+ * on is most likely bad. Must stay below p - 1, which
+ * PARAMETRIC_MIN_FIELD_CHAR ensures. Overridable with
+ * -DPARAMETRIC_MAX_BAD_POINTS=... */
+#ifndef PARAMETRIC_MAX_BAD_POINTS
+#define PARAMETRIC_MAX_BAD_POINTS 10
+#endif
+
 /* Specialization points z = t * (y_1, ..., y_{r-1}, 1), r = nparams. The
  * grid points (directions) (y_1, ..., y_{r-1}) form a tensor grid,
  * enumerated in row-major order (first grid variable slowest, as in
  * compute_newton_interpolant). All grid points share the scaling factors:
- * the k-th point on each of them uses t = ts[k]. */
+ * the k-th point on each of them uses t = ts[k].
+ * The degrees of the grid are unknown at first: the grid then only has
+ * its first grid point, so all points lie on one line (the line of the
+ * degree search). point_tracker_set_degrees adds the other grid points;
+ * the first grid point and the scaling factors stay. */
 typedef struct {
   nvars_t nparams;    /* r */
-  deg_t *grid_deg;    /* r - 1 degree bounds (last parameter always set to 1) */
-  CF_p **grid;        /* grid[k]: the grid_deg[k] + 1 values of y_{k+1} */
-  slong ngridpoints;  /* number of grid points */
+  deg_t *grid_deg;    /* r - 1 degree bounds (last parameter always set to
+                       * 1), -1 while unknown */
+  CF_p **grid;        /* grid[k]: the grid_deg[k] + 1 values of y_{k+1},
+                       * a single one while the degrees are unknown */
+  slong ngridpoints;  /* number of grid points, 1 while the degrees are
+                       * unknown */
   slong gridpoint;    /* row-major index of the current grid point */
   slong ray_pos;      /* index of the next point on the current ray */
   int new_grid_point; /* 1: move to the next direction first */
@@ -250,22 +230,92 @@ typedef struct {
 } point_tracker_struct;
 typedef point_tracker_struct point_tracker_t[1];
 
-void point_tracker_init(point_tracker_t P, nvars_t nparams,
-                        const deg_t *grid_deg, nmod_t mod,
+/* Out: P with unknown degrees; its first grid point is random, with
+ *      nonzero coordinates. */
+void point_tracker_init(point_tracker_t P, nvars_t nparams, nmod_t mod,
                         flint_rand_t state);
 
 void point_tracker_clear(point_tracker_t P);
+
+/* In:  grid_deg, nparams - 1 degree bounds >= 0.
+ * Out: grid[k] has grid_deg[k] + 1 values, pairwise distinct and nonzero;
+ *      grid[k][0] is the value from before, so the first grid point does
+ *      not change, nor do the scaling factors, the current grid point and
+ *      the position on it.
+ * Assumes: the degrees of P are unknown; grid_deg[k] + 1 <= p - 1, the
+ *      number of nonzero values. */
+void point_tracker_set_degrees(point_tracker_t P, const deg_t *grid_deg,
+                               flint_rand_t state);
 
 /* In:  P; if P->new_grid_point = 1, the point is the first one on the next
  *      grid point (and new_grid_point is reset to 0).
  * Out: z (nparams entries) = t * (y_1, ..., y_{r-1}, 1), y the current
  *      grid point, t = ts[k] for the k-th point on it; t is drawn when first
  *      needed (random, nonzero, distinct from the previous ones). Returns 0,
- *      or 1 if there is no next grid point (z, t and P unchanged).
- * Assumes: nparams >= 1; fewer than p - 1 values per grid variable and
- *      scaling factors. */
+ *      or 1 if there is no next grid point (z, t and P unchanged), which is
+ *      always the case while the degrees are unknown.
+ * Assumes: nparams >= 1; fewer than p - 1 scaling factors. */
 int point_tracker_next(CF_p *z, CF_p *t, point_tracker_t P,
                        flint_rand_t state);
 
+/***********************************************************
+ * 4. Input system with specialized parameters
+ ***********************************************************/
+
+/* The input data that msolve_trace_qq imports into bs_qq: the system with
+ * its parameters specialized at a point z, or the arrays of gens
+ * themselves if there are no parameters. */
+typedef struct {
+  int32_t nvars;        /* number of variables, without the parameters */
+  int32_t ngens;        /* number of generators */
+  int32_t nterms;       /* number of terms of all generators together */
+  int32_t *lens;        /* number of terms of each generator */
+  int32_t *exps;        /* nvars exponents per term */
+  void *cfs;            /* coefficients, stored as in gens->cfs, or
+                         * gens->mpz_cfs over QQ; with parameters, their
+                         * values at z */
+  nmod_mpoly_t *coeffs; /* nterms coefficients as polynomials in the
+                         * parameters; NULL if there are no parameters,
+                         * lens, exps and cfs then belong to gens */
+} parametric_input_data_struct;
+typedef parametric_input_data_struct parametric_input_data_t[1];
+
+/* In:  gens, whose last nparams variables are parameters; ctx, with
+ *      nparams variables and modulus gens->field_char (not used if
+ *      nparams = 0).
+ * Out: if nparams = 0, input aliases the arrays of gens, coeffs = NULL.
+ *      Otherwise input is the system in the first gens->nvars - nparams
+ *      variables: the terms of a generator with the same exponents in
+ *      these variables are merged, input->coeffs[k] is the coefficient
+ *      of term k as a polynomial in the parameters, terms whose
+ *      coefficient cancels and then generators without terms are
+ *      dropped; input->cfs is allocated, but only set by
+ *      parametric_input_data_specialize.
+ * Assumes: 0 <= nparams < gens->nvars; if nparams > 0,
+ *      0 < gens->field_char < 2^31, gens->ngens > 0 and every generator
+ *      has a term. */
+void parametric_input_data_init(parametric_input_data_t input,
+                                const data_gens_ff_t *gens, nvars_t nparams,
+                                const nmod_mpoly_ctx_t ctx);
+
+/* Frees what parametric_input_data_init allocated, nothing if
+ * input->coeffs = NULL. */
+void parametric_input_data_clear(parametric_input_data_t input,
+                                 const nmod_mpoly_ctx_t ctx);
+
+/* In:  z, the values of the nparams parameters, reduced mod p.
+ * Out: input->cfs[k] = input->coeffs[k](z) for every term k. Returns 1 if
+ *      one of them is 0 (z is a bad point, input->cfs is then only
+ *      partially set), 0 otherwise. Does nothing and returns 0 if
+ *      input->coeffs = NULL.
+ * Assumes: input and ctx as set up by parametric_input_data_init. */
+int parametric_input_data_specialize(parametric_input_data_t input,
+                                     const CF_p *z,
+                                     const nmod_mpoly_ctx_t ctx);
+
+/* Evaluation oracle: writes the values at the parameter point z of the
+ * functions to interpolate into coeffs. Returns 0 on success, nonzero if
+ * z is a bad point. */
+typedef int (*evaluation_oracle_fn)(CF_p *coeffs, const CF_p *z, void *data);
 
 #endif
