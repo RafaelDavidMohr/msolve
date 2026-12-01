@@ -36,6 +36,14 @@
 
 typedef ulong CF_p; // for flint compatibility
 
+/* Smallest field characteristic accepted for systems with parameters: the
+ * specialization points are drawn at random in Fp and a point is unlucky
+ * with probability about (degree of the unlucky points) / p, so p must be
+ * large. Overridable with -DPARAMETRIC_MIN_FIELD_CHAR=... */
+#ifndef PARAMETRIC_MIN_FIELD_CHAR
+#define PARAMETRIC_MIN_FIELD_CHAR ((int64_t)1 << 25)
+#endif
+
 /* The input data that msolve_trace_qq imports into bs_qq: the system with
  * its parameters specialized at a point z, or the arrays of gens
  * themselves if there are no parameters. */

@@ -5901,6 +5901,8 @@ restart:
        * msolve_trace_qq; the other branches below would treat the
        * parameters as variables */
       const char *unsupported = NULL;
+      /* message for a too small characteristic, it contains the bound */
+      char too_small[128];
       /* the parameters are the last param_block_len of the gens->nvars
        * variables: at least one variable must be left */
       if (param_block_len >= gens->nvars) {
@@ -5910,16 +5912,21 @@ restart:
         unsupported = "Parametric systems available only in positive "
                       "characteristic.";
       } else if (gens->field_char > INT32_MAX
-		 || is_gf2_ext(gens->field_char) || gens->boolean) {
-	unsupported = "Parametric systems not available for characteristics "
-	  ">= 2^31, GF(2^k) or Boolean systems.";
+                 || is_gf2_ext(gens->field_char) || gens->boolean) {
+        unsupported = "Parametric systems not available for characteristics "
+                      ">= 2^31, GF(2^k) or Boolean systems.";
+      } else if (gens->field_char < PARAMETRIC_MIN_FIELD_CHAR) {
+        snprintf(too_small, sizeof(too_small),
+                 "Parametric systems need a field characteristic of at "
+                 "least %" PRId64 ".", (int64_t)PARAMETRIC_MIN_FIELD_CHAR);
+        unsupported = too_small;
       } else if (get_param == 0 || print_gb != 0 || elim_block_len > 0
-		 || use_signatures > 0 || saturate == 1 || colon == 1
-		 || normal_form != 0) {
-	/* with -e, the branch of the parametrization prints a GB */
-	unsupported = "Parametric systems: only rational parametrizations "
-	  "are available, use -P 2 and none of the options "
-	  "-g, -e, -q, -S, -C, -n.";
+                 || use_signatures > 0 || saturate == 1 || colon == 1
+                 || normal_form != 0) {
+        /* with -e, the branch of the parametrization prints a GB */
+        unsupported = "Parametric systems: only rational parametrizations "
+                      "are available, use -P 2 and none of the options "
+                      "-g, -e, -q, -S, -C, -n.";
       }
       if (unsupported != NULL) {
         fprintf(ERRSTREAM, "%s\n", unsupported);
@@ -5927,7 +5934,7 @@ restart:
         free(blen);
         free(bexp);
         free(bcf);
-        exit(1);
+        return -1;
       }
     }
 
