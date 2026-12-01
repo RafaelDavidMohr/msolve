@@ -24,6 +24,8 @@ EXTRA_DIST	=	  msolve-data.h \
 								hensel.c \
 								boolean-zeros.c \
 								lifting-lexgb.c \
+								msolve_parametric.c \
+								msolve_parametric.h \
 								iofiles.c \
 								msolve.c \
 								primes.c \

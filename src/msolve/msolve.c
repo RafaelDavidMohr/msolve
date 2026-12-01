@@ -66,6 +66,7 @@ void free_rrec_data(rrec_data_t recdata);
 #include "hensel.c"
 #include "boolean-zeros.c"
 #include "lifting-lexgb.c"
+#include "msolve_parametric.c"
 #include "streams.h"
 
 /* internal values of print_gb for option -x (lex Gb by FGLM):
@@ -2865,6 +2866,17 @@ static inline int is_lucky_matmul_prime_ui(uint32_t prime,
 }
 
 
+/* frees the input data of msolve_trace_qq and, with parameters, the
+ * context of the polynomials in the parameters */
+static void free_msolve_trace_qq_input_data(parametric_input_data_t input,
+                                            nmod_mpoly_ctx_t param_ctx,
+                                            int32_t param_block_len) {
+  if (param_block_len > 0) {
+    parametric_input_data_clear(input, param_ctx);
+    nmod_mpoly_ctx_clear(param_ctx);
+  }
+}
+
 static void free_msolve_trace_qq_secondary_data(
         trace_det_fglm_mat_t trace_det, mpz_t modulus, mpz_t prod_crt, mpq_t result,
         mpq_t test, mpz_t rnum, mpz_t rden, mpz_upoly_t numer, mpz_upoly_t denom,
@@ -3042,13 +3054,6 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
                     files_gb *files,
                     int round){
 
-  /* left until everything is implemented */
-  if (param_block_len > 0) {
-    fprintf(ERRSTREAM, "Rational parametrizations of systems with "
-                       "parameters are not implemented yet.\n");
-    return -1;
-  }
-
   if (param_block_len > 0 && nr_threads > 1) {
     fprintf(ERRSTREAM, "Rational parametrizations of systems with "
                        "parameters are only single-threaded for now, switching to a single thread.\n");
@@ -3060,21 +3065,25 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
 
   const double rtstart = realtime();
 
-  /* the input data imported into bs_qq: with parameters, it will be the
-   * system with its parameters specialized (not implemented yet), without
-   * parameters it is the data of gens */
-  parametric_input_data_t input;
-  input->nvars = gens->nvars;
-  input->ngens = gens->ngens;
-  input->nterms = gens->nterms;
-  input->lens = gens->lens;
-  input->exps = gens->exps;
-  if (gens->field_char) {
-    input->cfs = gens->cfs;
-  } else {
-    input->cfs = gens->mpz_cfs;
+  /* the input data imported into bs_qq: without parameters the data of
+   * gens, with parameters the system with its parameters specialized,
+   * whose coefficients are polynomials in the parameters over param_ctx */
+  nmod_mpoly_ctx_t param_ctx;
+  if (param_block_len > 0) {
+    nmod_mpoly_ctx_init(param_ctx, param_block_len, ORD_LEX,
+                        gens->field_char);
   }
-  input->coeffs = NULL;
+  parametric_input_data_t input;
+  parametric_input_data_init(input, gens, param_block_len,
+                             param_block_len > 0 ? param_ctx : NULL);
+
+  /* left until everything is implemented */
+  if (param_block_len > 0) {
+    fprintf(ERRSTREAM, "Rational parametrizations of systems with "
+                       "parameters are not implemented yet.\n");
+    free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
+    return -1;
+  }
 
   const int32_t *lens = input->lens;
   const int32_t *exps = input->exps;
@@ -3103,6 +3112,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
     fprintf(ERRSTREAM, "Invalid input generators, msolve now terminates.\n");
     free(st);
     free(invalid_gens);
+    free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
     return -3;
   }
   /* checks and set all meta data. if a nonzero value is returned then
@@ -3116,6 +3126,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           info_level)) {
     free(st);
     free(invalid_gens);
+    free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
     return -3;
   }
   st->elim_drl = gens->elim_drl;
@@ -3293,6 +3304,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
           lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+      free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
       return 4;
   }
   if (is_traceable_field && gens->rand_linear) {
@@ -3302,6 +3314,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
         blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
         num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
         lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+    free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
     return 3;
   }
   if (gens->sep_status == SEP_APPLIED && gens->sep_nsols > 0
@@ -3333,6 +3346,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
           lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+      free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
       return 0;
     }
     if (*dim_ptr == 0 && !is_traceable_field && success) {
@@ -3351,6 +3365,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
           lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+      free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
       return 0;
     }
     if (*dim_ptr == 1) {
@@ -3362,6 +3377,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
           lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+      free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
       return 0;
     }
     if (*dquot_ptr == 0) {
@@ -3370,6 +3386,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
           lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+      free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
       return 0;
     }
     if (*dquot_ptr > 0) {
@@ -3380,6 +3397,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
           lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+	free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
 	return 0;
       } else {
 	free_msolve_trace_qq_initial_data(invalid_gens, st, lp, bs_qq, bs, nmod_params,
@@ -3387,6 +3405,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
           lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
+	free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
 	if (*minpolydeg_ptr == -1 && squares == 0) {
 	  return 2;
 	} else {
@@ -3966,6 +3985,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
            * initializes the parametrization again */
           mpz_param_clear(*mpz_paramp);
           mpz_param_init(*mpz_paramp);
+          free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
           return -4;
         }
       }
@@ -4070,6 +4090,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
   if (split) {
     split_data_clear(&sp);
   }
+  free_msolve_trace_qq_input_data(input, param_ctx, param_block_len);
   return 0;
 }
 
