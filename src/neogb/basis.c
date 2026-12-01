@@ -547,7 +547,11 @@ void make_lead_coefficients_positive(
 }
 
 /* finite field stuff: as copy_basis_mod_p, but gbs is already over the
- * finite field of st, so its coefficients are copied as they are */
+ * finite field of st, so its coefficients are copied as they are.
+ * F4 turns the basis it works on into a Groebner basis, so working on a
+ * copy keeps gbs for later calls (see trace_ff_input in md_t); after the
+ * first call, the copy also gets its own hash table, which can then be
+ * freed with it while the one of gbs, used by the tracer, stays intact. */
 bs_t *copy_basis_ff(
         const bs_t * const gbs,
         const md_t *const st
