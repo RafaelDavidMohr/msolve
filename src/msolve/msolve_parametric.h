@@ -262,9 +262,16 @@ int ratfunc_search_get(nmod_poly_t num, nmod_poly_t den,
  * 4. Input system with specialized parameters
  ***********************************************************/
 
+/* TODO: undo the shift. The parametrization interpolated from the
+ * specializations is the one of the input system at z + shift: at the
+ * end, its numerators and denominators must be composed with
+ * z -> z - shift to get the parametrization of the input system. */
+
 /* The input data that msolve_trace_qq imports into bs_qq: the system with
- * its parameters specialized at a point z, or the arrays of gens
- * themselves if there are no parameters. */
+ * its parameters specialized at z + shift for a point z, or the arrays of
+ * gens themselves if there are no parameters. The random shift makes the
+ * denominators of the parametrization nonzero at z = 0 (with high
+ * probability), as the interpolation along the lines t * (y, 1) needs. */
 typedef struct {
   int32_t nvars;        /* number of variables, without the parameters */
   int32_t ngens;        /* number of generators */
@@ -273,29 +280,34 @@ typedef struct {
   int32_t *exps;        /* nvars exponents per term */
   void *cfs;            /* coefficients, stored as in gens->cfs, or
                          * gens->mpz_cfs over QQ; with parameters, their
-                         * values at z */
+                         * values at z + shift */
   nmod_mpoly_t *coeffs; /* nterms coefficients as polynomials in the
                          * parameters; NULL if there are no parameters,
                          * lens, exps and cfs then belong to gens */
+  CF_p *shift;          /* one value per parameter; NULL if there are no
+                         * parameters */
 } parametric_input_data_struct;
 typedef parametric_input_data_struct parametric_input_data_t[1];
 
-/* In:  gens, whose last nparams variables are parameters; ctx, with
- *      nparams variables and modulus gens->field_char (not used if
- *      nparams = 0).
- * Out: if nparams = 0, input aliases the arrays of gens, coeffs = NULL.
+/* In:  gens, whose last nparams variables are parameters; state, for the
+ *      shift; ctx, with nparams variables and modulus gens->field_char
+ *      (state and ctx are not used if nparams = 0).
+ * Out: if nparams = 0, input aliases the arrays of gens, coeffs = NULL
+ *      and shift = NULL.
  *      Otherwise input is the system in the first gens->nvars - nparams
  *      variables: the terms of a generator with the same exponents in
  *      these variables are merged, input->coeffs[k] is the coefficient
  *      of term k as a polynomial in the parameters, terms whose
  *      coefficient cancels and then generators without terms are
- *      dropped; input->cfs is allocated, but only set by
+ *      dropped; input->shift holds nparams random values mod p, drawn
+ *      from state; input->cfs is allocated, but only set by
  *      parametric_input_data_specialize.
  * Assumes: 0 <= nparams < gens->nvars; if nparams > 0,
  *      0 < gens->field_char < 2^31, gens->ngens > 0 and every generator
  *      has a term. */
 void parametric_input_data_init(parametric_input_data_t input,
                                 const data_gens_ff_t *gens, nvars_t nparams,
+                                flint_rand_t state,
                                 const nmod_mpoly_ctx_t ctx);
 
 /* Frees what parametric_input_data_init allocated, nothing if
@@ -304,10 +316,10 @@ void parametric_input_data_clear(parametric_input_data_t input,
                                  const nmod_mpoly_ctx_t ctx);
 
 /* In:  z, the values of the nparams parameters, reduced mod p.
- * Out: input->cfs[k] = input->coeffs[k](z) for every term k. Returns 1 if
- *      one of them is 0 (z is a bad point, input->cfs is then only
- *      partially set), 0 otherwise. Does nothing and returns 0 if
- *      input->coeffs = NULL.
+ * Out: input->cfs[k] = input->coeffs[k](z + input->shift) for every term
+ *      k. Returns 1 if one of them is 0 (z is a bad point, input->cfs is
+ *      then only partially set), 0 otherwise. Does nothing and returns 0
+ *      if input->coeffs = NULL.
  * Assumes: input and ctx as set up by parametric_input_data_init. */
 int parametric_input_data_specialize(parametric_input_data_t input,
                                      const CF_p *z,

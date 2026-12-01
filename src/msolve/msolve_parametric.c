@@ -589,6 +589,7 @@ int ratfunc_search_get(nmod_poly_t num, nmod_poly_t den,
 
 void parametric_input_data_init(parametric_input_data_t input,
                                 const data_gens_ff_t *gens, nvars_t nparams,
+                                flint_rand_t state,
                                 const nmod_mpoly_ctx_t ctx) {
 
   if (nparams == 0) {
@@ -603,6 +604,7 @@ void parametric_input_data_init(parametric_input_data_t input,
       input->cfs = gens->mpz_cfs;
     }
     input->coeffs = NULL;
+    input->shift = NULL;
     return;
   }
 
@@ -622,10 +624,11 @@ void parametric_input_data_init(parametric_input_data_t input,
   int32_t *exps = malloc(nterms_in * nx * sizeof(int32_t));
   int32_t *cfs = malloc(nterms_in * sizeof(int32_t));
   nmod_mpoly_t *coeffs = malloc(nterms_in * sizeof(nmod_mpoly_t));
+  CF_p *shift = malloc(nparams * sizeof(CF_p));
   /* the exponents of the parameters of one term, as FLINT takes them */
   ulong *zexp = malloc(nparams * sizeof(ulong));
   if (lens == NULL || exps == NULL || cfs == NULL || coeffs == NULL
-      || zexp == NULL) {
+      || shift == NULL || zexp == NULL) {
     fprintf(stderr, "Error when allocating for the specialized input.\n");
     exit(1);
   }
@@ -700,6 +703,11 @@ void parametric_input_data_init(parametric_input_data_t input,
   input->exps = exps;
   input->cfs = cfs;
   input->coeffs = coeffs;
+  /* the random shift, see parametric_input_data_t */
+  for (nvars_t v = 0; v < nparams; v++) {
+    shift[v] = n_randint(state, p);
+  }
+  input->shift = shift;
   return;
 }
 
@@ -717,6 +725,7 @@ void parametric_input_data_clear(parametric_input_data_t input,
   free(input->lens);
   free(input->exps);
   free(input->cfs);
+  free(input->shift);
   return;
 }
 
@@ -727,15 +736,29 @@ int parametric_input_data_specialize(parametric_input_data_t input,
   if (input->coeffs == NULL) {
     return 0;
   }
+  /* the system is the input system at z + shift */
+  const slong nparams = nmod_mpoly_ctx_nvars(ctx);
+  CF_p *zs = malloc(nparams * sizeof(CF_p));
+  if (zs == NULL) {
+    fprintf(stderr, "Error when allocating for the specialized input.\n");
+    exit(1);
+  }
+  for (slong i = 0; i < nparams; i++) {
+    zs[i] = nmod_add(z[i], input->shift[i], ctx->mod);
+  }
+
   /* with parameters, the coefficients are stored as int32_t, as in
    * gens->cfs */
   int32_t *cfs = input->cfs;
-  for (int32_t k = 0; k < input->nterms; k++) {
-    CF_p c = nmod_mpoly_evaluate_all_ui(input->coeffs[k], z, ctx);
+  int bad = 0;
+  for (int32_t k = 0; k < input->nterms && !bad; k++) {
+    CF_p c = nmod_mpoly_evaluate_all_ui(input->coeffs[k], zs, ctx);
     if (c == 0) {
-      return 1;
+      bad = 1;
+    } else {
+      cfs[k] = (int32_t)c;
     }
-    cfs[k] = (int32_t)c;
   }
-  return 0;
+  free(zs);
+  return bad;
 }

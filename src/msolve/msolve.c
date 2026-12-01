@@ -3072,17 +3072,26 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
 
   const double rtstart = realtime();
 
+  /* with parameters, the random choices (shift and specialization points)
+   * are drawn from state, seeded from rand(), so the seed of msolve
+   * (--random-seed) fixes them */
+  flint_rand_t state;
+  if (param_block_len > 0) {
+    flint_rand_init(state);
+    flint_rand_set_seed(state, rand(), rand());
+  }
+
   /* the input data imported into bs_qq: without parameters the data of
    * gens (aliased), with parameters the system with its parameters
    * specialized, whose coefficients are polynomials in the parameters over
-   * param_ctx */
+   * param_ctx, shifted by a random shift (see parametric_input_data_t) */
   nmod_mpoly_ctx_t param_ctx;
   if (param_block_len > 0) {
     nmod_mpoly_ctx_init(param_ctx, param_block_len, ORD_LEX,
                         gens->field_char);
   }
   parametric_input_data_t input;
-  parametric_input_data_init(input, gens, param_block_len,
+  parametric_input_data_init(input, gens, param_block_len, state,
                              param_block_len > 0 ? param_ctx : NULL);
 
   /* With parameters, F4 and FGLM are learned at a reference point z. With
@@ -3093,12 +3102,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
    * unknown, tracker only gives random points on this line, y being its
    * first grid point. */
   point_tracker_t tracker;
-  flint_rand_t state;
   if (param_block_len > 0) {
-    flint_rand_init(state);
-    /* seeded from rand(), so the seed of msolve (--random-seed) fixes z */
-    flint_rand_set_seed(state, rand(), rand());
-
     nmod_t mod;
     nmod_init(&mod, gens->field_char);
     point_tracker_init(tracker, param_block_len, mod, state);
