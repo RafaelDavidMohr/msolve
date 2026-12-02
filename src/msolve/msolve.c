@@ -4066,8 +4066,9 @@ static void free_msolve_trace_with_parameters_input(
  *
  * Assumes what core_msolve checks for systems with parameters, in
  * particular 0 < param_block_len < gens->nvars,
- * PARAMETRIC_MIN_FIELD_CHAR <= gens->field_char < 2^31 and that no
- * Groebner basis is to be printed (no -g). Also, core_msolve does not
+ * PARAMETRIC_MIN_FIELD_CHAR <= gens->field_char < 2^31, that no
+ * Groebner basis is to be printed (no -g) and that neither an elimination
+ * order nor signatures are used (no -e, -S). Also, core_msolve does not
  * restart the computation with parameters (it stops if 1 or 2 is
  * returned), so unlike msolve_trace_qq, no data is kept between runs.
  *
@@ -4076,19 +4077,16 @@ static void free_msolve_trace_with_parameters_input(
  * required, -3 if the input data is corrupted; and -1 if no reference
  * point is found, or if the initial modular step went through, as the
  * rest is not implemented. */
-static int msolve_trace_with_parameters(mpz_param_t *mpz_paramp,
-                                        int *dim_ptr,
+static int msolve_trace_with_parameters(int *dim_ptr,
                                         long *dquot_ptr,
                                         data_gens_ff_t *gens,
                                         int32_t ht_size, //initial_hts,
                                         int32_t unstable_staircase,
                                         int32_t nr_threads,
                                         int32_t max_nr_pairs,
-                                        int32_t elim_block_len,
                                         int32_t param_block_len,
                                         int32_t reset_ht,
                                         int32_t la_option,
-                                        int32_t use_signatures,
                                         int32_t info_level,
                                         int32_t pbm_file,
                                         files_gb *files){
@@ -4159,8 +4157,9 @@ static int msolve_trace_with_parameters(mpz_param_t *mpz_paramp,
   int32_t nr_gens = input->ngens;
   int reduce_gb = 1;
   int32_t nr_nf = 0;
-  const uint32_t prime_start = (uint32_t)(1) << 30;
-  const int32_t nr_primes = nr_threads;
+  /* -e and -S are not available with parameters (see core_msolve) */
+  int32_t elim_block_len = 0;
+  int32_t use_signatures = 0;
   /* initialize stuff */
   md_t *st = allocate_meta_data();
 
@@ -4180,21 +4179,19 @@ static int msolve_trace_with_parameters(mpz_param_t *mpz_paramp,
     free_msolve_trace_with_parameters_input(input, param_ctx, tracker, state);
     return -3;
   }
+
   /* checks and set all meta data. if a nonzero value is returned then
    * some of the input data is corrupted. */
-
-  if (check_and_set_meta_data_trace(
+  if (check_and_set_meta_data(
           st, lens, exps, cfs, invalid_gens, field_char, mon_order,
           elim_block_len, nr_vars, nr_gens, nr_nf, ht_size, nr_threads,
           max_nr_pairs, reset_ht, la_option, use_signatures, reduce_gb,
-          prime_start, nr_primes, pbm_file, 0 /*truncate_lifting */,
-          info_level)) {
+          pbm_file, 0 /*truncate_lifting */, info_level)) {
     free(st);
     free(invalid_gens);
     free_msolve_trace_with_parameters_input(input, param_ctx, tracker, state);
     return -3;
   }
-  st->elim_drl = gens->elim_drl;
   /* bs_qq is the input specialized at the reference point, over Fp: as
    * over QQ, F4 then works on copies of it and learns its tracer in the
    * initial modular step, to apply it at the other points (see md_t in
@@ -4309,9 +4306,6 @@ static int msolve_trace_with_parameters(mpz_param_t *mpz_paramp,
       }
     }
   }
-
-  (*mpz_paramp)->dim = *dim_ptr;
-  (*mpz_paramp)->dquot = *dquot_ptr;
 
   if (lmb_ori == NULL || success == 0) {
     if (*dim_ptr == 1) {
@@ -5471,19 +5465,16 @@ int real_msolve_qq(mpz_param_t *mpz_paramp, param_t **nmod_param, int *dim_ptr,
     univariate_param_qq(*mpz_paramp, dim_ptr, dquot_ptr, gens, info_level);
     b = 0;
   } else if (param_block_len > 0) {
-    b = msolve_trace_with_parameters(mpz_paramp,
-                                     dim_ptr,
+    b = msolve_trace_with_parameters(dim_ptr,
                                      dquot_ptr,
                                      gens,
                                      ht_size, //initial_hts,
                                      unstable_staircase,
                                      nr_threads,
                                      max_nr_pairs,
-                                     elim_block_len,
                                      param_block_len,
                                      reset_ht,
                                      la_option,
-                                     use_signatures,
                                      info_level,
                                      pbm_file,
                                      files);
