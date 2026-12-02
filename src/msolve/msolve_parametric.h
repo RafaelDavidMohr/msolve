@@ -267,11 +267,12 @@ int ratfunc_search_get(nmod_poly_t num, nmod_poly_t den,
  * end, its numerators and denominators must be composed with
  * z -> z - shift to get the parametrization of the input system. */
 
-/* The input data that msolve_trace_qq imports into bs_qq: the system with
- * its parameters specialized at z + shift for a point z, or the arrays of
- * gens themselves if there are no parameters. The random shift makes the
- * denominators of the parametrization nonzero at z = 0 (with high
- * probability), as the interpolation along the lines t * (y, 1) needs. */
+/* The input data that msolve_trace_with_parameters imports into bs_qq:
+ * the system with its parameters specialized at z + shift for a point z,
+ * or the arrays of gens themselves if there are no parameters. The random
+ * shift makes the denominators of the parametrization nonzero at z = 0
+ * (with high probability), as the interpolation along the lines
+ * t * (y, 1) needs. */
 typedef struct {
   int32_t nvars;        /* number of variables, without the parameters */
   int32_t ngens;        /* number of generators */

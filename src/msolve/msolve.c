@@ -2866,22 +2866,6 @@ static inline int is_lucky_matmul_prime_ui(uint32_t prime,
 }
 
 
-/* frees the input data of msolve_trace_qq and, with parameters, the
- * context of the polynomials in the parameters, the tracker of the
- * specialization points and its random state */
-static void free_msolve_trace_qq_input_data(parametric_input_data_t input,
-                                            nmod_mpoly_ctx_t param_ctx,
-                                            point_tracker_t tracker,
-                                            flint_rand_t state,
-                                            int32_t param_block_len) {
-  if (param_block_len > 0) {
-    parametric_input_data_clear(input, param_ctx);
-    nmod_mpoly_ctx_clear(param_ctx);
-    point_tracker_clear(tracker);
-    flint_rand_clear(state);
-  }
-}
-
 static void free_msolve_trace_qq_secondary_data(
         trace_det_fglm_mat_t trace_det, mpz_t modulus, mpz_t prod_crt, mpq_t result,
         mpq_t test, mpz_t rnum, mpz_t rden, mpz_upoly_t numer, mpz_upoly_t denom,
@@ -2911,13 +2895,11 @@ static void free_msolve_trace_qq_initial_data(int *invalid_gens, md_t *st, prime
         fglm_bms_data_t **bdata_bms, int32_t *num_gb, int32_t **leadmons_ori,
         int32_t **leadmons_current, nvars_t *bnlins, nvars_t **blinvars,
         nvars_t *linvars, uint32_t **lineqs_ptr, nvars_t **bsquvars, nvars_t *squvars,
-        int32_t *lmb_ori, int free_bs_qq){
+        int32_t *lmb_ori, uint32_t field_char){
     free(invalid_gens);
     free_lucky_primes(&lp);
     free(lp);
-    /* bs_qq survives the F4 runs only if they work on copies of it,
-     * otherwise the first one has turned it into its Groebner basis */
-    if (free_bs_qq) {
+    if(field_char == 0){
         free_basis(&(bs_qq));
         free(bs_qq);
     }
@@ -3048,7 +3030,6 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
                     int32_t nr_threads,
                     int32_t max_nr_pairs,
                     int32_t elim_block_len,
-                    int32_t param_block_len,
                     int32_t reset_ht,
                     int32_t la_option,
                     int32_t use_signatures,
@@ -3061,86 +3042,19 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
                     files_gb *files,
                     int round){
 
-  if (param_block_len > 0 && nr_threads > 1) {
-    fprintf(ERRSTREAM, "Rational parametrizations of systems with "
-                       "parameters are only single-threaded for now, switching to a single thread.\n");
-    nr_threads = 1;
-  }
-  /* QQ (specializations modulo primes) or Fp(z) (specializations at
-   * points z): F4 and FGLM are learned once, then their traces applied */
-  const int is_traceable_field = gens->field_char == 0 || param_block_len > 0;
-
   const double rtstart = realtime();
-
-  /* with parameters, the random choices (shift and specialization points)
-   * are drawn from state, seeded from rand(), so the seed of msolve
-   * (--random-seed) fixes them */
-  flint_rand_t state;
-  if (param_block_len > 0) {
-    flint_rand_init(state);
-    flint_rand_set_seed(state, rand(), rand());
-  }
-
-  /* the input data imported into bs_qq: without parameters the data of
-   * gens (aliased), with parameters the system with its parameters
-   * specialized, whose coefficients are polynomials in the parameters over
-   * param_ctx, shifted by a random shift (see parametric_input_data_t) */
-  nmod_mpoly_ctx_t param_ctx;
-  if (param_block_len > 0) {
-    nmod_mpoly_ctx_init(param_ctx, param_block_len, ORD_LEX,
-                        gens->field_char);
-  }
-  parametric_input_data_t input;
-  parametric_input_data_init(input, gens, param_block_len, state,
-                             param_block_len > 0 ? param_ctx : NULL);
-
-  /* With parameters, F4 and FGLM are learned at a reference point z. With
-   * r parameters, it is the first point of the line
-   * t * (y_1, ..., y_{r-1}, 1), y random, on which the degrees of the
-   * coefficients of the output will be searched, so the reference run is
-   * also the first point of this search. As long as its degrees are
-   * unknown, tracker only gives random points on this line, y being its
-   * first grid point. */
-  point_tracker_t tracker;
-  if (param_block_len > 0) {
-    nmod_t mod;
-    nmod_init(&mod, gens->field_char);
-    point_tracker_init(tracker, param_block_len, mod, state);
-    CF_p *z = malloc(param_block_len * sizeof(CF_p));
-    if (z == NULL) {
-      fprintf(ERRSTREAM, "Error when allocating for specialization points.\n");
-      exit(1);
-    }
-
-    /* z is bad if a coefficient of the input vanishes at z: then we take
-     * the next point of the line. If every point of the line is bad, so is
-     * y, which happens with probability about (degree of the
-     * coefficients) / p, hence a bounded number of tries */
-    int bad = 1;
-    CF_p t;
-    for (int i = 0; i < PARAMETRIC_MAX_BAD_POINTS && bad; i++) {
-      /* returns 0: tracker->new_grid_point is 0 */
-      point_tracker_next(z, &t, tracker, state);
-      bad = parametric_input_data_specialize(input, z, param_ctx);
-    }
-    if (bad) {
-      fprintf(ERRSTREAM, "No specialization point found at which no "
-                         "coefficient of the input vanishes.\n");
-      free(z);
-      free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                      param_block_len);
-      return -1;
-    }
-    free(z);
-  }
-
-  const int32_t *lens = input->lens;
-  const int32_t *exps = input->exps;
+  const int32_t *lens = gens->lens;
+  const int32_t *exps = gens->exps;
   uint32_t field_char = gens->field_char;
-  const void *cfs = input->cfs;
+  const void *cfs = gens->mpz_cfs;
+  if (gens->field_char) {
+    cfs = gens->cfs;
+  } else {
+    cfs = gens->mpz_cfs;
+  }
   int mon_order = 0;
-  int32_t nr_vars = input->nvars;
-  int32_t nr_gens = input->ngens;
+  int32_t nr_vars = gens->nvars;
+  int32_t nr_gens = gens->ngens;
   int reduce_gb = 1;
   int32_t nr_nf = 0;
   const uint32_t prime_start = (uint32_t)(1) << 30;
@@ -3161,8 +3075,6 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
     fprintf(ERRSTREAM, "Invalid input generators, msolve now terminates.\n");
     free(st);
     free(invalid_gens);
-    free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                    param_block_len);
     return -3;
   }
   /* checks and set all meta data. if a nonzero value is returned then
@@ -3176,21 +3088,9 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           info_level)) {
     free(st);
     free(invalid_gens);
-    free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                    param_block_len);
     return -3;
   }
   st->elim_drl = gens->elim_drl;
-  /* With parameters, bs_qq is the input specialized at the reference
-   * point, over Fp: as over QQ, F4 then works on copies of it and learns
-   * its tracer in the initial modular step, to apply it at the other
-   * points (see md_t in neogb/data.h). */
-  if (param_block_len > 0) {
-    st->trace_ff_input = 1;
-  }
-  /* bs_qq survives the F4 runs over QQ and with parameters, as they work
-   * on copies of it; otherwise F4 computes in place */
-  const int free_bs_qq = gens->field_char == 0 || param_block_len > 0;
 
   /* lucky primes */
   primes_t *lp = (primes_t *)calloc(st->nthrds, sizeof(primes_t));
@@ -3364,20 +3264,16 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
-      free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                      param_block_len);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
       return 4;
   }
-  if (is_traceable_field && gens->rand_linear) {
+  if (gens->field_char == 0 && gens->rand_linear) {
     *minpolydeg_ptr = (*nmod_params)->degsqfrelimpol;
     free_msolve_trace_qq_initial_data(invalid_gens, st, lp, bs_qq, bs, nmod_params,
         bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
         blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
         num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-        lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
-    free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                    param_block_len);
+        lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
     return 3;
   }
   if (gens->sep_status == SEP_APPLIED && gens->sep_nsols > 0
@@ -3402,18 +3298,16 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
   (*mpz_paramp)->dim = *dim_ptr;
   (*mpz_paramp)->dquot = *dquot_ptr;
 
-  if (lmb_ori == NULL || success == 0 || print_gb || !is_traceable_field) {
+  if (lmb_ori == NULL || success == 0 || print_gb || gens->field_char) {
     if (print_gb) {
       free_msolve_trace_qq_initial_data(invalid_gens, st, lp, bs_qq, bs, nmod_params,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
-      free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                      param_block_len);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
       return 0;
     }
-    if (*dim_ptr == 0 && !is_traceable_field && success) {
+    if (*dim_ptr == 0 && gens->field_char && success) {
       /* copy of parametrization */
       if (*dquot_ptr != 0) {
         param_t *par = allocate_fglm_param(gens->field_char, st->nvars);
@@ -3428,9 +3322,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
-      free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                      param_block_len);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
       return 0;
     }
     if (*dim_ptr == 1) {
@@ -3441,9 +3333,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
-      free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                      param_block_len);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
       return 0;
     }
     if (*dquot_ptr == 0) {
@@ -3451,9 +3341,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
-      free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                      param_block_len);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
       return 0;
     }
     if (*dquot_ptr > 0) {
@@ -3463,18 +3351,14 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
-	free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                        param_block_len);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
 	return 0;
       } else {
 	free_msolve_trace_qq_initial_data(invalid_gens, st, lp, bs_qq, bs, nmod_params,
           bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
           blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
           num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-          lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
-	free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                        param_block_len);
+          lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
 	if (*minpolydeg_ptr == -1 && squares == 0) {
 	  return 2;
 	} else {
@@ -3482,20 +3366,6 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
 	}
       }
     }
-  }
-
-  /* left until everything is implemented */
-  if (param_block_len > 0) {
-    fprintf(ERRSTREAM, "Rational parametrizations of systems with "
-                       "parameters are not implemented yet.\n");
-    free_msolve_trace_qq_initial_data(invalid_gens, st, lp, bs_qq, bs, nmod_params,
-        bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
-        blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
-        num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-        lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
-    free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                    param_block_len);
-    return -1;
   }
 
   /* separating linear form with an extra variable: if the F4 matrices
@@ -4053,7 +3923,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
               bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
               blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
               num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-              lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
+              lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
           vec_wit_clear(vec_wit);
           param_images_clear(images);
           free_msolve_trace_qq_secondary_data(trace_det, modulus,
@@ -4068,8 +3938,6 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
            * initializes the parametrization again */
           mpz_param_clear(*mpz_paramp);
           mpz_param_init(*mpz_paramp);
-          free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                          param_block_len);
           return -4;
         }
       }
@@ -4163,7 +4031,7 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
               bad_primes, bmatrix, bdiv_xn, blen_gb_xn, bstart_cf_gb_xn, bextra_nf,
               blens_extra_nf, bexps_extra_nf, bcfs_extra_nf, bdata_fglm, bdata_bms,
               num_gb, leadmons_ori, leadmons_current, bnlins, blinvars, linvars,
-              lineqs_ptr, bsquvars, squvars, lmb_ori, free_bs_qq);
+              lineqs_ptr, bsquvars, squvars, lmb_ori, field_char);
   vec_wit_clear(vec_wit);
   param_images_clear(images);
   free_msolve_trace_qq_secondary_data(trace_det, modulus,
@@ -4174,9 +4042,340 @@ int msolve_trace_qq(mpz_param_t *mpz_paramp,
   if (split) {
     split_data_clear(&sp);
   }
-  free_msolve_trace_qq_input_data(input, param_ctx, tracker, state,
-                                  param_block_len);
   return 0;
+}
+
+/* frees the input data of msolve_trace_with_parameters: the system with
+ * its parameters specialized, the context of the polynomials in the
+ * parameters, the tracker of the specialization points and its random
+ * state */
+static void free_msolve_trace_with_parameters_input(
+        parametric_input_data_t input, nmod_mpoly_ctx_t param_ctx,
+        point_tracker_t tracker, flint_rand_t state) {
+  parametric_input_data_clear(input, param_ctx);
+  nmod_mpoly_ctx_clear(param_ctx);
+  point_tracker_clear(tracker);
+  flint_rand_clear(state);
+}
+
+/* Rational parametrization of a system whose last param_block_len
+ * variables are parameters, i.e. over Fp(z). As msolve_trace_qq does over
+ * QQ with primes, F4 and FGLM are learned at a reference point z, to then
+ * apply their traces at other points z. For now, only this initial
+ * modular step at the reference point is done, on a single thread.
+ *
+ * Assumes what core_msolve checks for systems with parameters, in
+ * particular 0 < param_block_len < gens->nvars,
+ * PARAMETRIC_MIN_FIELD_CHAR <= gens->field_char < 2^31 and that no
+ * Groebner basis is to be printed (no -g). Also, core_msolve does not
+ * restart the computation with parameters (it stops if 1 or 2 is
+ * returned), so unlike msolve_trace_qq, no data is kept between runs.
+ *
+ * Returns, as msolve_trace_qq, 0 if the ideal is positive-dimensional or
+ * has no solution, 1 if the computation failed, 2 if more genericity is
+ * required, -3 if the input data is corrupted; and -1 if no reference
+ * point is found, or if the initial modular step went through, as the
+ * rest is not implemented. */
+static int msolve_trace_with_parameters(mpz_param_t *mpz_paramp,
+                                        int *dim_ptr,
+                                        long *dquot_ptr,
+                                        data_gens_ff_t *gens,
+                                        int32_t ht_size, //initial_hts,
+                                        int32_t unstable_staircase,
+                                        int32_t nr_threads,
+                                        int32_t max_nr_pairs,
+                                        int32_t elim_block_len,
+                                        int32_t param_block_len,
+                                        int32_t reset_ht,
+                                        int32_t la_option,
+                                        int32_t use_signatures,
+                                        int32_t info_level,
+                                        int32_t pbm_file,
+                                        files_gb *files){
+
+  if (nr_threads > 1) {
+    fprintf(ERRSTREAM, "Rational parametrizations of systems with "
+                       "parameters are only single-threaded for now, switching to a single thread.\n");
+    nr_threads = 1;
+  }
+
+  /* the random choices (shift and specialization points) are drawn from
+   * state, seeded from rand(), so the seed of msolve (--random-seed) fixes
+   * them */
+  flint_rand_t state;
+  flint_rand_init(state);
+  flint_rand_set_seed(state, rand(), rand());
+
+  /* the input data imported into bs_qq: the system with its parameters
+   * specialized, whose coefficients are polynomials in the parameters over
+   * param_ctx, shifted by a random shift (see parametric_input_data_t) */
+  nmod_mpoly_ctx_t param_ctx;
+  nmod_mpoly_ctx_init(param_ctx, param_block_len, ORD_LEX,
+                      gens->field_char);
+  parametric_input_data_t input;
+  parametric_input_data_init(input, gens, param_block_len, state, param_ctx);
+
+  /* F4 and FGLM are learned at a reference point z. With r parameters, it
+   * is the first point of the line t * (y_1, ..., y_{r-1}, 1), y random, on
+   * which the degrees of the coefficients of the output will be searched,
+   * so the reference run is also the first point of this search. As long
+   * as its degrees are unknown, tracker only gives random points on this
+   * line, y being its first grid point. */
+  point_tracker_t tracker;
+  nmod_t mod;
+  nmod_init(&mod, gens->field_char);
+  point_tracker_init(tracker, param_block_len, mod, state);
+  CF_p *z = malloc(param_block_len * sizeof(CF_p));
+  if (z == NULL) {
+    fprintf(ERRSTREAM, "Error when allocating for specialization points.\n");
+    exit(1);
+  }
+
+  /* z is bad if a coefficient of the input vanishes at z: then we take the
+   * next point of the line. If every point of the line is bad, so is y,
+   * which happens with probability about (degree of the coefficients) / p,
+   * hence a bounded number of tries */
+  int bad = 1;
+  CF_p t;
+  for (int i = 0; i < PARAMETRIC_MAX_BAD_POINTS && bad; i++) {
+    /* returns 0: tracker->new_grid_point is 0 */
+    point_tracker_next(z, &t, tracker, state);
+    bad = parametric_input_data_specialize(input, z, param_ctx);
+  }
+  free(z);
+  if (bad) {
+    fprintf(ERRSTREAM, "No specialization point found at which no "
+                       "coefficient of the input vanishes.\n");
+    free_msolve_trace_with_parameters_input(input, param_ctx, tracker, state);
+    return -1;
+  }
+
+  const int32_t *lens = input->lens;
+  const int32_t *exps = input->exps;
+  uint32_t field_char = gens->field_char;
+  const void *cfs = input->cfs;
+  int mon_order = 0;
+  int32_t nr_vars = input->nvars;
+  int32_t nr_gens = input->ngens;
+  int reduce_gb = 1;
+  int32_t nr_nf = 0;
+  const uint32_t prime_start = (uint32_t)(1) << 30;
+  const int32_t nr_primes = nr_threads;
+  /* initialize stuff */
+  md_t *st = allocate_meta_data();
+
+  int truncate_lifting = 0;
+  int *invalid_gens = NULL;
+  int res = validate_input_data(
+      &invalid_gens, cfs, lens, &field_char, &mon_order, &elim_block_len,
+      &nr_vars, &nr_gens, &nr_nf, &ht_size, &nr_threads, &max_nr_pairs,
+      &reset_ht, &la_option, &use_signatures, &reduce_gb,
+      &truncate_lifting, &info_level);
+
+  /* all data is corrupt */
+  if (res == -1) {
+    fprintf(ERRSTREAM, "Invalid input generators, msolve now terminates.\n");
+    free(st);
+    free(invalid_gens);
+    free_msolve_trace_with_parameters_input(input, param_ctx, tracker, state);
+    return -3;
+  }
+  /* checks and set all meta data. if a nonzero value is returned then
+   * some of the input data is corrupted. */
+
+  if (check_and_set_meta_data_trace(
+          st, lens, exps, cfs, invalid_gens, field_char, mon_order,
+          elim_block_len, nr_vars, nr_gens, nr_nf, ht_size, nr_threads,
+          max_nr_pairs, reset_ht, la_option, use_signatures, reduce_gb,
+          prime_start, nr_primes, pbm_file, 0 /*truncate_lifting */,
+          info_level)) {
+    free(st);
+    free(invalid_gens);
+    free_msolve_trace_with_parameters_input(input, param_ctx, tracker, state);
+    return -3;
+  }
+  st->elim_drl = gens->elim_drl;
+  /* bs_qq is the input specialized at the reference point, over Fp: as
+   * over QQ, F4 then works on copies of it and learns its tracer in the
+   * initial modular step, to apply it at the other points (see md_t in
+   * neogb/data.h). */
+  st->trace_ff_input = 1;
+
+  /*******************
+   * initialize basis
+   *******************/
+  bs_t *bs_qq = initialize_basis(st, NULL);
+  /* read in ideal */
+  import_input_data(bs_qq, st, 0, st->ngens_input, lens, exps, cfs,
+                    invalid_gens);
+  free(invalid_gens);
+
+  print_initial_statistics(VERBSTREAM, st);
+
+  /* for faster divisibility checks, needs to be done after we have
+   * read some input data for applying heuristics */
+  calculate_divmask(bs_qq->ht);
+
+  /* sort initial elements, smallest lead term first */
+  sort_r(bs_qq->hm, (unsigned long)bs_qq->ld, sizeof(hm_t *), initial_input_cmp,
+         bs_qq->ht);
+  normalize_initial_basis(bs_qq, st->fc);
+
+  /* Data computed by the initial modular step. initial_modular_step takes
+   * arrays with one entry per thread (msolve_trace_qq computes modulo
+   * several primes in parallel) and only fills their first entry: with a
+   * single thread, we pass the address of one variable instead. */
+
+  /* parametrization at the reference point */
+  param_t *nmod_param = NULL;
+  /* multiplication matrix, with the data needed to build it again from
+   * the Groebner bases at the other points */
+  sp_matfglm_t *matrix = NULL;
+  int32_t *div_xn = NULL;
+  int32_t *len_gb_xn = NULL;
+  int32_t *start_cf_gb_xn = NULL;
+  long *extra_nf = NULL;
+  int32_t *lens_extra_nf = NULL;
+  int32_t *exps_extra_nf = NULL;
+  int32_t *cfs_extra_nf = NULL;
+  /* data of FGLM */
+  fglm_data_t *data_fglm = NULL;
+  fglm_bms_data_t *data_bms = NULL;
+  /* number of elements and lead monomials of the Groebner basis */
+  int32_t num_gb = 0;
+  int32_t *leadmons_ori = NULL;
+  /* block size of FGLM: number of variables minus the linear ones */
+  uint64_t bsz = 0;
+
+  /* linear forms: linvars[i] != 0 if x_i is the lead monomial of a linear
+   * polynomial of the Groebner basis (not the last variable), lineqs holds
+   * the coefficients of these nlins polynomials. FGLM leaves these
+   * variables out of the matrix and gets their coordinates from them. */
+  nvars_t nlins = 0;
+  nvars_t *linvars = calloc(bs_qq->ht->nv, sizeof(nvars_t));
+  uint32_t *lineqs = NULL;
+
+  /* squared variables: squvars[i] is the index of x_i^2 in the monomial
+   * basis, 0 if it is not in it (not the last variable). Used by FGLM, and
+   * below to detect when the system needs more genericity. */
+  nvars_t *squvars = calloc(nr_vars - 1, sizeof(nvars_t));
+
+  int success = 1;
+  int squares = 1;
+  /* initial_modular_step takes it, but does not use it: msolve_trace_qq
+   * keeps there the degree found with a random linear form, which is
+   * never added with parameters */
+  int minpolydeg = -1;
+
+  int32_t *lmb_ori = initial_modular_step(&matrix, &div_xn, &len_gb_xn,
+                                          &start_cf_gb_xn,
+                                          &extra_nf,
+                                          &lens_extra_nf,
+                                          &exps_extra_nf,
+                                          &cfs_extra_nf,
+
+                                          &nlins, linvars, &lineqs,
+                                          squvars,
+
+                                          &data_fglm, &data_bms,
+
+                                          &num_gb, &leadmons_ori,
+
+                                          &bsz, &nmod_param,
+                                          bs_qq, st,
+                                          field_char,
+                                          unstable_staircase,
+                                          0, /* print_gb */
+                                          dim_ptr, dquot_ptr,
+                                          &minpolydeg,
+                                          gens,
+                                          files,
+                                          &success);
+
+  /* From here on, every exit sets the value to return in ret and jumps
+   * to free_all, which frees everything allocated above. */
+  int ret;
+
+  /* not in shape position (the elimination polynomial has a smaller
+   * degree than the quotient): if moreover some x_i^2 is not in the
+   * monomial basis, more genericity is required */
+  if (*dim_ptr == 0 && success && *dquot_ptr > 0
+      && nmod_param->degelimpol != *dquot_ptr) {
+    for (int i = 0; i < nr_vars - 1; i++) {
+      if (squvars[i] == 0) {
+        squares = 0;
+        success = 0;
+        break;
+      }
+    }
+  }
+
+  (*mpz_paramp)->dim = *dim_ptr;
+  (*mpz_paramp)->dquot = *dquot_ptr;
+
+  if (lmb_ori == NULL || success == 0) {
+    if (*dim_ptr == 1) {
+      if (info_level) {
+        fprintf(VERBSTREAM, "Positive dimensional Grobner basis\n");
+      }
+      ret = 0;
+      goto free_all;
+    }
+    if (*dquot_ptr == 0) {
+      /* the Groebner basis is [1]: no solution */
+      ret = 0;
+      goto free_all;
+    }
+    if (*dquot_ptr > 0) {
+      if (squares == 0) {
+        /* more genericity is required */
+        ret = 2;
+      } else {
+        /* the computation failed */
+        ret = 1;
+      }
+      goto free_all;
+    }
+  }
+
+  /* left until everything is implemented */
+  fprintf(ERRSTREAM, "Rational parametrizations of systems with "
+                     "parameters are not implemented yet.\n");
+  ret = -1;
+
+free_all:
+  /* F4 works on copies of bs_qq (see trace_ff_input above), so unlike in
+   * positive characteristic in msolve_trace_qq, bs_qq is still ours */
+  free_basis(&bs_qq);
+  free(bs_qq);
+  if (nmod_param != NULL) {
+    free_fglm_param(nmod_param);
+  }
+  if (matrix != NULL) {
+    free_sp_mat_fglm(matrix);
+  }
+  free(div_xn);
+  free(len_gb_xn);
+  free(start_cf_gb_xn);
+  free(extra_nf);
+  free(lens_extra_nf);
+  free(exps_extra_nf);
+  free(cfs_extra_nf);
+  if (data_fglm != NULL) {
+    free_fglm_data(data_fglm);
+  }
+  if (data_bms != NULL) {
+    free_fglm_bms_data(data_bms);
+  }
+  free(leadmons_ori);
+  free(linvars);
+  free(lineqs);
+  free(squvars);
+  free(lmb_ori);
+  free_trace(&(st->tr));
+  free(st);
+  free_msolve_trace_with_parameters_input(input, param_ctx, tracker, state);
+  return ret;
 }
 
 void real_point_init(real_point_t pt, long nvars) {
@@ -5271,6 +5470,23 @@ int real_msolve_qq(mpz_param_t *mpz_paramp, param_t **nmod_param, int *dim_ptr,
   if (gens->nvars == 1 && gens->field_char == 0 && print_gb == 0) {
     univariate_param_qq(*mpz_paramp, dim_ptr, dquot_ptr, gens, info_level);
     b = 0;
+  } else if (param_block_len > 0) {
+    b = msolve_trace_with_parameters(mpz_paramp,
+                                     dim_ptr,
+                                     dquot_ptr,
+                                     gens,
+                                     ht_size, //initial_hts,
+                                     unstable_staircase,
+                                     nr_threads,
+                                     max_nr_pairs,
+                                     elim_block_len,
+                                     param_block_len,
+                                     reset_ht,
+                                     la_option,
+                                     use_signatures,
+                                     info_level,
+                                     pbm_file,
+                                     files);
   } else {
   b = msolve_trace_qq(mpz_paramp,
                           nmod_param,
@@ -5284,7 +5500,6 @@ int real_msolve_qq(mpz_param_t *mpz_paramp, param_t **nmod_param, int *dim_ptr,
                           nr_threads,
                           max_nr_pairs,
                           elim_block_len,
-                          param_block_len,
                           reset_ht,
                           la_option,
                           use_signatures,
@@ -5983,8 +6198,8 @@ restart:
 
     if (param_block_len) {
       /* only the rational parametrization is available, computed by
-       * msolve_trace_qq; the other branches below would treat the
-       * parameters as variables */
+       * msolve_trace_with_parameters; the other branches below would
+       * treat the parameters as variables */
       const char *unsupported = NULL;
       /* message for a too small characteristic, it contains the bound */
       char too_small[128];
