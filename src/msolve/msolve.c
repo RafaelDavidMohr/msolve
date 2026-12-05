@@ -4058,6 +4058,29 @@ static void free_msolve_trace_with_parameters_input(
   flint_rand_clear(state);
 }
 
+/* The coefficients of a modular parametrization that are interpolated
+ * over Fp(z), as msolve_trace_qq lifts them over QQ.
+ * In:  nmod_param, normalized by normalize_nmod_param; nsols, the degree
+ *      of elim at the reference point.
+ * Out: vals, nmod_param->nvars * nsols values: the coefficients of degree
+ *      0, ..., nsols - 1 of elim (its coefficient of degree nsols is 1,
+ *      elim being monic), then those of coords[0], ..., coords[nvars - 2]
+ *      (0 beyond the length of a polynomial).
+ * Assumes: elim has degree nsols (checked by the caller at points other
+ *      than the reference point). */
+static void get_param_coeffs(CF_p *vals, const param_t *nmod_param,
+                             deg_t nsols) {
+  for (deg_t i = 0; i < nsols; i++) {
+    vals[i] = nmod_poly_get_coeff_ui(nmod_param->elim, i);
+  }
+  for (nvars_t j = 0; j < nmod_param->nvars - 1; j++) {
+    for (deg_t i = 0; i < nsols; i++) {
+      vals[(j + 1) * nsols + i] =
+          nmod_poly_get_coeff_ui(nmod_param->coords[j], i);
+    }
+  }
+}
+
 /* Rational parametrization of a system whose last param_block_len
  * variables are parameters, i.e. over Fp(z). As msolve_trace_qq does over
  * QQ with primes, F4 and FGLM are learned at a reference point z, to then
@@ -4129,16 +4152,20 @@ static int msolve_trace_with_parameters(int *dim_ptr,
     exit(1);
   }
 
-  /* z is bad if a coefficient of the input vanishes at z: then we take the
-   * next point of the line. If every point of the line is bad, so is y,
-   * which happens with probability about (degree of the coefficients) / p,
-   * hence a bounded number of tries */
+  /* z is bad if a coefficient of the input vanishes at z: then we reject
+   * it and take another point of the line, so that the i-th point of the
+   * degree search stays at tracker->ts[i]. If every point of the line is
+   * bad, so is y, which happens with probability about (degree of the
+   * coefficients) / p, hence a bounded number of tries */
   int bad = 1;
   CF_p t;
   for (int i = 0; i < PARAMETRIC_MAX_BAD_POINTS && bad; i++) {
     /* returns 0: tracker->new_grid_point is 0 */
     point_tracker_next(z, &t, tracker, state);
     bad = parametric_input_data_specialize(input, z, param_ctx);
+    if (bad) {
+      point_tracker_reject_last_point(tracker, state);
+    }
   }
   free(z);
   if (bad) {
@@ -4290,8 +4317,17 @@ static int msolve_trace_with_parameters(int *dim_ptr,
                                           &success);
 
   /* From here on, every exit sets the value to return in ret and jumps
-   * to free_all, which frees everything allocated above. */
+   * to free_all, which frees everything allocated above, and what is
+   * declared here if it was allocated (or initialized) below. */
   int ret;
+  /* the coefficients of the parametrization at the current point */
+  CF_p *vals = NULL;
+  /* the search for a random linear combination of these coefficients as
+   * a rational function of t, on the line of the degree search, which also
+   * keeps the coefficients at all its points; initialized iff
+   * search_init = 1 */
+  ratfunc_search_t search;
+  int search_init = 0;
 
   /* not in shape position (the elimination polynomial has a smaller
    * degree than the quotient): if moreover some x_i^2 is not in the
@@ -4332,12 +4368,38 @@ static int msolve_trace_with_parameters(int *dim_ptr,
     }
   }
 
+  /* The parametrization at the reference point, in the normal form in
+   * which msolve_trace_qq lifts it: then its coefficients are the values
+   * of rational functions in the parameters, which we interpolate. */
+  normalize_nmod_param(nmod_param);
+  const deg_t nsols = nmod_param->elim->length - 1;
+  const len_t ncoeffs = nmod_param->nvars * nsols;
+
+  vals = malloc(ncoeffs * sizeof(CF_p));
+  if (vals == NULL) {
+    fprintf(ERRSTREAM, "Error when allocating for the coefficients of "
+                       "the parametrization.\n");
+    exit(1);
+  }
+  get_param_coeffs(vals, nmod_param, nsols);
+
+  /* the reference point is the first point of the degree search, at t on
+   * its line */
+  ratfunc_search_init(search, ncoeffs, mod, state);
+  search_init = 1;
+  /* returns 0, as there is only one point so far */
+  ratfunc_search_add_point(search, t, vals);
+
   /* left until everything is implemented */
   fprintf(ERRSTREAM, "Rational parametrizations of systems with "
                      "parameters are not implemented yet.\n");
   ret = -1;
 
 free_all:
+  free(vals);
+  if (search_init) {
+    ratfunc_search_clear(search);
+  }
   /* F4 works on copies of bs_qq (see trace_ff_input above), so unlike in
    * positive characteristic in msolve_trace_qq, bs_qq is still ours */
   free_basis(&bs_qq);

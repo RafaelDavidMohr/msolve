@@ -195,6 +195,16 @@ int point_tracker_next(CF_p *z, CF_p *t, point_tracker_t P,
   return 0;
 }
 
+void point_tracker_reject_last_point(point_tracker_t P, flint_rand_t state) {
+
+  /* the last point is the (ray_pos - 1)-th one; the next call to
+   * point_tracker_next gives ts[ray_pos] (no new t is drawn, as ray_pos <
+   * nts), i.e. the new t */
+  P->ray_pos--;
+  /* distinct from all of ts, so also from the rejected t, still there */
+  P->ts[P->ray_pos] = draw_new_nonzero(P->ts, P->nts, P->mod, state);
+}
+
 /* helpers for rational interpolants */
 
 /* In:  deg_num >= -1, deg_denom >= 0, ngridpoints >= 1.
@@ -455,12 +465,15 @@ void ratfunc_search_init(ratfunc_search_t S, len_t ncoeffs, nmod_t mod,
   S->cand_pole_at_0 = 0;
   S->npts = 0;
   S->ncand = 0;
+  S->vals = NULL;
+  S->vals_alloc = 0;
   return;
 }
 
 void ratfunc_search_clear(ratfunc_search_t S) {
 
   free(S->lambda);
+  free(S->vals);
   nmod_poly_clear(S->F);
   nmod_poly_clear(S->master);
   nmod_poly_clear(S->num);
@@ -476,6 +489,21 @@ int ratfunc_search_add_point(ratfunc_search_t S, CF_p t, const CF_p *vals) {
   CF_p master_at_t = nmod_poly_evaluate_nmod(S->master, t);
   if (master_at_t == 0) {
     return -1;
+  }
+
+  /* store the values of the point, room for twice as many points if
+   * needed */
+  if (S->npts == S->vals_alloc) {
+    S->vals_alloc = S->vals_alloc == 0 ? 16 : 2 * S->vals_alloc;
+    CF_p *tmp = realloc(S->vals, S->vals_alloc * S->ncoeffs * sizeof(CF_p));
+    if (tmp == NULL) {
+      fprintf(stderr, "Error when allocating for rational function search.\n");
+      exit(1);
+    }
+    S->vals = tmp;
+  }
+  for (len_t j = 0; j < S->ncoeffs; j++) {
+    S->vals[S->npts * S->ncoeffs + j] = vals[j];
   }
 
   /* v = f(t) */

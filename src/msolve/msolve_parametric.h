@@ -97,7 +97,8 @@ typedef fp_param_with_parameters_struct fp_param_with_parameters_t[1];
  * enumerated in row-major order (first grid variable slowest), which is
  * the order compute_newton_interpolant expects the values in. All grid
  * points share the scaling factors: the k-th point on each of them uses
- * t = ts[k].
+ * t = ts[k], unless point_tracker_reject_last_point changed ts[k] after
+ * this grid point was done.
  * The degrees of the grid are unknown at first: the grid then only has
  * its first grid point, so all points lie on one line (the line of the
  * degree search). point_tracker_set_degrees adds the other grid points;
@@ -147,6 +148,18 @@ void point_tracker_set_degrees(point_tracker_t P, const deg_t *grid_deg,
  * Assumes: nparams >= 1; fewer than p - 1 scaling factors. */
 int point_tracker_next(CF_p *z, CF_p *t, point_tracker_t P,
                        flint_rand_t state);
+
+/* Rejects the last point given by point_tracker_next (e.g. a bad point),
+ * so that the k-th point on a grid point stays at ts[k].
+ * Out: the t of the last point, ts[k], replaced by a new one (random,
+ *      nonzero, distinct from the previous ones, the rejected t included);
+ *      the next point is the k-th one again, with the new t. The grid
+ *      points done before used the old ts[k]: data computed from ts (as
+ *      univariate_interp_data_t) must be computed again.
+ * Assumes: point_tracker_next gave a point on the current grid point since
+ *      it was entered or since the last rejection; fewer than p - 1
+ *      scaling factors. */
+void point_tracker_reject_last_point(point_tracker_t P, flint_rand_t state);
 
 /***********************************************************
  * 3. Interpolation of rational functions
@@ -235,6 +248,9 @@ typedef struct {
   slong npts;           /* number of points added */
   slong ncand;          /* number of points the candidate was computed from;
                          * the npts - ncand later points agreed with it */
+  CF_p *vals;           /* vals[i * ncoeffs + j] = c_j(t_i), t_i the i-th
+                         * point added */
+  slong vals_alloc;     /* number of points vals has room for */
 } ratfunc_search_struct;
 typedef ratfunc_search_struct ratfunc_search_t[1];
 
@@ -244,9 +260,10 @@ void ratfunc_search_init(ratfunc_search_t S, len_t ncoeffs, nmod_t mod,
 void ratfunc_search_clear(ratfunc_search_t S);
 
 /* In:  t; vals[j] = c_j(t) for j < ncoeffs.
- * Out: returns 1 if N_STABLE_POINTS_TO_STOP points (this one included)
- *      have agreed with the current candidate, 0 if more points are
- *      needed, -1 if t was added before (S unchanged).
+ * Out: vals stored as the values of point S->npts in S->vals (S->npts is
+ *      then incremented). Returns 1 if N_STABLE_POINTS_TO_STOP points
+ *      (this one included) have agreed with the current candidate, 0 if
+ *      more points are needed, -1 if t was added before (S unchanged).
  * Assumes: t and vals reduced mod p; no denominator of a c_j vanishes
  *      at t. */
 int ratfunc_search_add_point(ratfunc_search_t S, CF_p t, const CF_p *vals);
