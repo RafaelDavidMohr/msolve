@@ -152,24 +152,24 @@ int point_tracker_next(CF_p *z, CF_p *t, point_tracker_t P,
  * 3. Interpolation of rational functions
  ***********************************************************/
 
-/* Rational function with numerator sum_i t^degs_num[i] num[i] and
- * denominator 1 + sum_i t^degs_denom[i] denom[i], t a new variable. */
+/* Data for interpolating one rational function c(z) = P(z) / Q(z) in the
+ * parameters, normalized so that Q(0) = 1 (the random shift of
+ * parametric_input_data_t makes Q(0) != 0 with high probability). On the
+ * ray z = t * (y, 1) of a grid point y = (y_1, ..., y_{r-1}):
+ *   c(t * (y, 1)) = sum_k P_k(y, 1) t^k / (1 + sum_{k >= 1} Q_k(y, 1) t^k),
+ * where P_k, Q_k are the homogeneous parts of degree k of P, Q. These
+ * coefficients, read off the univariate reconstruction on each ray, are
+ * stored here, to interpolate P_k(y, 1) and Q_k(y, 1) on the grid. */
 typedef struct {
-
-  int8_t degs_known;
-
-  len_t num_num_terms;
-  len_t den_num_terms;
-  nmod_mpoly_t *num;
-  nmod_mpoly_t *denom;
-  deg_t *degs_num;
-  deg_t *degs_denom;
-
-  len_t num_num_vals;
-  len_t den_num_vals;
-  CF_p **num_vals;
-  CF_p **denom_vals;
-
+  deg_t deg_num;     /* total degree of P (its degree in t on a generic
+                      * ray), -1 if c = 0 */
+  deg_t deg_denom;   /* total degree of Q */
+  CF_p **num_vals;   /* num_vals[k][g] = P_k(y_g, 1) for 0 <= k <= deg_num
+                      * and g < ngridpoints, y_g the grid point g (in
+                      * row-major order, as compute_newton_interpolant
+                      * expects) */
+  CF_p **denom_vals; /* denom_vals[k - 1][g] = Q_k(y_g, 1) for
+                      * 1 <= k <= deg_denom (Q_0 = 1 is not stored) */
 } rational_interpolant_struct;
 typedef rational_interpolant_struct rational_interpolant_t[1];
 

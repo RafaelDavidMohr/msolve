@@ -197,105 +197,54 @@ int point_tracker_next(CF_p *z, CF_p *t, point_tracker_t P,
 
 /* helpers for rational interpolants */
 
-static inline void rational_interpolant_init(rational_interpolant_t interp) {
+/* In:  deg_num >= -1, deg_denom >= 0, ngridpoints >= 1.
+ * Out: interp with these degrees; num_vals and denom_vals allocated, with
+ *      ngridpoints values for each of the deg_num + 1 and deg_denom
+ *      coefficients, the values not set. */
+static inline void rational_interpolant_init(rational_interpolant_t interp,
+                                             deg_t deg_num, deg_t deg_denom,
+                                             slong ngridpoints) {
 
-  interp->degs_known = 0;
-
-  interp->num_num_terms = 0;
-  interp->den_num_terms = 0;
-  interp->degs_denom = NULL;
-  interp->degs_num = NULL;
-  interp->denom = NULL;
-  interp->num = NULL;
-
-  interp->num_num_vals = 0;
-  interp->den_num_vals = 0;
-  interp->num_vals = NULL;
-  interp->denom_vals = NULL;
-
-  return;
-}
-
-static inline void rational_interpolant_clear(rational_interpolant_t interp,
-					      const nmod_mpoly_ctx_t ctx) {
-
-  for (len_t i = 0; i < interp->num_num_terms; i++) {
-    nmod_mpoly_clear(interp->num[i], ctx);
-  }
-  for (len_t i = 0; i < interp->den_num_terms; i++) {
-    nmod_mpoly_clear(interp->denom[i], ctx);
-  }
-  free(interp->num);
-  free(interp->denom);
-  free(interp->degs_num);
-  free(interp->degs_denom);
-
-  for (len_t i = 0; i < interp->num_num_vals; i++) {
-    free(interp->num_vals[i]);
-  }
-  free(interp->num_vals);
-  for (len_t i = 0; i < interp->den_num_vals; i++) {
-    free(interp->denom_vals[i]);
-  }
-  free(interp->denom_vals);
-
-  return;
-}
-
-/* In:  the numbers of terms and their t-degrees deg_num, deg_denom.
- * Out: interp with these terms, initialized with ctx.
- * Assumes: deg_num, deg_denom allocated with malloc; interp takes them
- *      over (freed by rational_interpolant_clear). */
-static inline void
-rational_interpolant_declare_deg(rational_interpolant_t interp,
-				 len_t num_num_terms, deg_t *deg_num, 
-				 len_t den_num_terms, deg_t *deg_denom,
-				 const nmod_mpoly_ctx_t ctx) {
-
-  interp->degs_known = 1;
-  interp->num_num_terms = num_num_terms;
-  interp->den_num_terms = den_num_terms;
-  interp->degs_num = deg_num;
-  interp->degs_denom = deg_denom;
+  interp->deg_num = deg_num;
+  interp->deg_denom = deg_denom;
 
   /* malloc(0) may return NULL, which is not an error */
-  interp->num = malloc(num_num_terms * sizeof(nmod_mpoly_t));
-  if (interp->num == NULL && num_num_terms > 0) {
+  interp->num_vals = malloc((deg_num + 1) * sizeof(CF_p *));
+  interp->denom_vals = malloc(deg_denom * sizeof(CF_p *));
+  if ((deg_num >= 0 && interp->num_vals == NULL)
+      || (deg_denom > 0 && interp->denom_vals == NULL)) {
     fprintf(stderr, "Error when allocating for rational function.\n");
     exit(1);
-  }
-  for (len_t i = 0; i < interp->num_num_terms; i++) {
-    nmod_mpoly_init(interp->num[i], ctx);
   }
 
-  interp->denom = malloc(den_num_terms * sizeof(nmod_mpoly_t));
-  if (interp->denom == NULL && den_num_terms > 0) {
-    fprintf(stderr, "Error when allocating for rational function.\n");
-    exit(1);
+  for (deg_t k = 0; k <= deg_num; k++) {
+    interp->num_vals[k] = malloc(ngridpoints * sizeof(CF_p));
+    if (interp->num_vals[k] == NULL) {
+      fprintf(stderr, "Error when allocating for rational function.\n");
+      exit(1);
+    }
   }
-  for (len_t i = 0; i < interp->den_num_terms; i++) {
-    nmod_mpoly_init(interp->denom[i], ctx);
+  /* the coefficient of t^k is at k - 1: Q_0 = 1 is not stored */
+  for (deg_t k = 1; k <= deg_denom; k++) {
+    interp->denom_vals[k - 1] = malloc(ngridpoints * sizeof(CF_p));
+    if (interp->denom_vals[k - 1] == NULL) {
+      fprintf(stderr, "Error when allocating for rational function.\n");
+      exit(1);
+    }
   }
   return;
 }
 
-/* Out: interp at t = 1: num = sum_i num[i], denom = 1 + sum_i denom[i]
- *      (not reduced).
- * Assumes: num, denom distinct, not in interp, initialized with ctx. */
-static inline void
-rational_interpolant_get_ratfunc(const rational_interpolant_t interp,
-                                 nmod_mpoly_t num, nmod_mpoly_t denom,
-                                 const nmod_mpoly_ctx_t ctx) {
+static inline void rational_interpolant_clear(rational_interpolant_t interp) {
 
-  nmod_mpoly_zero(num, ctx);
-  for (len_t i = 0; i < interp->num_num_terms; i++) {
-    nmod_mpoly_add(num, num, interp->num[i], ctx);
+  for (deg_t k = 0; k <= interp->deg_num; k++) {
+    free(interp->num_vals[k]);
   }
-
-  nmod_mpoly_one(denom, ctx);
-  for (len_t i = 0; i < interp->den_num_terms; i++) {
-    nmod_mpoly_add(denom, denom, interp->denom[i], ctx);
+  free(interp->num_vals);
+  for (deg_t k = 1; k <= interp->deg_denom; k++) {
+    free(interp->denom_vals[k - 1]);
   }
+  free(interp->denom_vals);
   return;
 }
 
